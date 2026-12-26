@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="orbit_details">Ver ficha  ›</string>
+    <string name="orbit_continue">Seguir viendo</string>
+    <string name="orbit_search">Busca una película, serie o documental</string>
+</resources>

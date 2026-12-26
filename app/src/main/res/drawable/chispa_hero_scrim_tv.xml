@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Chispa (encargo 25-dic, punto 4): scrim del héroe de Inicio para TV. Da legibilidad al nombre y la
+  sinopsis sobre cualquier fondo: oscurece fuerte la franja de ABAJO y la IZQUIERDA (donde va el texto),
+  y deja el resto del arte visible. Reemplaza a player_gradient_tv solo en el carrusel de Inicio.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Abajo oscuro (texto). angle 90 = de abajo hacia arriba. -->
+    <item>
+        <shape>
+            <gradient
+                android:angle="90"
+                android:startColor="#F2000000"
+                android:centerColor="#4D000000"
+                android:endColor="#00000000"
+                android:centerY="0.45" />
+        </shape>
+    </item>
+    <!-- Izquierda oscura (nombre y sinopsis van a la izquierda). angle 0 = de izquierda a derecha. -->
+    <item>
+        <shape>
+            <gradient
+                android:angle="0"
+                android:startColor="#B3000000"
+                android:centerColor="#40000000"
+                android:endColor="#00000000"
+                android:centerX="0.5" />
+        </shape>
+    </item>
+    <!-- Un toque arriba, para que el logo del canal no choque con el arte. -->
+    <item>
+        <shape>
+            <gradient
+                android:angle="270"
+                android:startColor="#59000000"
+                android:endColor="#00000000"
+                android:centerY="0.5" />
+        </shape>
+    </item>
+</layer-list>
