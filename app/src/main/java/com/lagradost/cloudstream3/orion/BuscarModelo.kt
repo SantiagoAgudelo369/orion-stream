@@ -1,0 +1,243 @@
+package com.lagradost.cloudstream3.orion
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKeys
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
+import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.mvvm.Resource
+import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.ui.APIRepository
+import com.lagradost.cloudstream3.ui.search.SEARCH_HISTORY_KEY
+import com.lagradost.cloudstream3.ui.search.SearchHistoryItem
+import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Qué tan cerca está un nombre de lo que se escribió. */
+internal object Cercania {
+    /** 0 es ese mismo; 1 empieza así; 2 tiene una palabra que empieza así; 3 lo lleva por dentro; 4 otra cosa. */
+    fun de(escrito: String, nombres: List<String>): Int {
+        val q = Frases.normal(escrito)
+        if (q.isEmpty()) return if (nombres.any { it.contains(escrito.trim(), true) }) 1 else 4
+        return nombres.minOfOrNull { x ->
+            val n = Frases.normal(x)
+            when {
+                n == q -> 0
+                n.startsWith(q) -> 1
+                " $n".contains(" $q") -> 2
+                n.contains(q) -> 3
+                else -> 4
+            }
+        } ?: 4
+    }
+}
+
+/** Buscar en todo a la vez: la guía pública contesta primero y los sitios van entrando a medida que responden. */
+internal class BuscarModelo : ViewModel() {
+    private class EnSitio(val api: MainAPI, var pagina: Int = 1, var sigue: Boolean = true)
+
+    /** Una búsqueda. Al escribir otra letra se bota entera: nunca se mezclan dos. */
+    private class Sesion(val q: String) {
+        val union = Union()
+        val rango = HashMap<String, Int>()
+        val enSitios = HashSet<String>()
+        var empezo = false
+        var pagina = 0
+        var paginas = 1
+        var sitios: List<EnSitio> = emptyList()
+        var faltan = 1
+        var respondieron = 0
+        var sinRed = false
+    }
+
+    var sitios: () -> List<MainAPI> = { emptyList() }
+    var alCambiar: (() -> Unit)? = null
+    var texto = ""
+        private set
+
+    /** Solo se toca en el hilo de la pantalla. */
+    val tarjetas = ArrayList<Tarjeta>()
+    var foco = 0
+    var tecla = 0
+    var enResultados = false
+    var recientes: List<String> = emptyList()
+        private set
+
+    private var sesion: Sesion? = null
+    private var trabajo: Job? = null
+    private var siguiente: Job? = null
+
+    val buscando get() = trabajo?.isActive == true
+    val frase: String
+        get() {
+            val s = sesion
+            val n = tarjetas.size
+            return when {
+                texto.isBlank() -> if (n > 0) "Lo que más se mira hoy en el mundo" else ""
+                s == null || !s.empezo && buscando -> "Buscando"
+                n == 0 && buscando -> "Buscando en tus sitios"
+                n == 0 && s.sinRed -> "No hay conexión a internet"
+                n == 0 -> "Nada con ese nombre. Prueba con menos letras."
+                else -> (if (n == 1) "1 resultado" else Frases.miles(n) + " resultados") + if (buscando) ", y buscando más" else ""
+            }
+        }
+
+    init {
+        lee()
+    }
+
+    private fun lee() {
+        viewModelScope.launch {
+            recientes = withContext(Dispatchers.IO) {
+                getKeys("$currentAccount/$SEARCH_HISTORY_KEY").orEmpty().mapNotNull { getKey<SearchHistoryItem>(it) }
+                    .sortedByDescending { it.searchedAt }.map { it.searchText }.distinctBy { it.lowercase() }.take(4)
+            }
+            alCambiar?.invoke()
+        }
+    }
+
+    /** Se recuerda lo que sirvió: cuando se abre un resultado. */
+    fun recuerda() {
+        val q = texto.trim()
+        if (q.length < 2) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                val k = q.hashCode().toString()
+                setKey("$currentAccount/$SEARCH_HISTORY_KEY", k, SearchHistoryItem(System.currentTimeMillis(), q, emptyList(), k))
+            }
+            lee()
+        }
+    }
+
+    /** Sin nada escrito se ofrece lo de hoy. */
+    fun sugiere() {
+        if (texto.isNotBlank()) return
+        val hoy = Guia.listas.value.find { it.clave == "hoy" }?.obras.orEmpty()
+        if (tarjetas.isNotEmpty() && hoy.isEmpty()) return
+        tarjetas.clear()
+        tarjetas += hoy.map { Tarjeta("o:${it.clave}", it.titulo, Guia.sabida(it)) }
+        alCambiar?.invoke()
+    }
+
+    fun escribe(t: String) {
+        if (t == texto && sesion != null) return
+        texto = t.take(80)
+        trabajo?.cancel()
+        siguiente?.cancel()
+        sesion = null
+        foco = 0
+        val q = texto.trim()
+        if (q.isEmpty()) {
+            tarjetas.clear()
+            sugiere()
+            alCambiar?.invoke()
+            return
+        }
+        trabajo = viewModelScope.launch {
+            delay(230)
+            val s = Sesion(q)
+            sesion = s
+            launch { deGuia(s) }
+            // Con la mano todavía escribiendo no se molesta a los sitios.
+            delay(420)
+            if (q.length > 1) deSitios(s) else s.faltan--
+        }.also { j -> j.invokeOnCompletion { if (it == null) viewModelScope.launch { alCambiar?.invoke() } } }
+        alCambiar?.invoke()
+    }
+
+    private fun rango(s: Sesion, t: Tarjeta): Int {
+        val o = t.obra
+        val cerca = Cercania.de(s.q, listOfNotNull(t.nombre, o?.titulo, o?.original))
+        val sinEstrenar = o != null && t.carta == null && t.clave !in s.enSitios && Renglones.estreno(o) != null
+        return (if (sinEstrenar) 100 else 0) + cerca * 2 + if (t.carta != null || t.clave in s.enSitios) 0 else 1
+    }
+
+    /** Lo que se está mirando no se corre: con el foco en los resultados, lo nuevo entra por el final. */
+    private fun pon(s: Sesion, nuevas: List<Tarjeta>) {
+        if (s !== sesion) return
+        if (!s.empezo) {
+            if (nuevas.isEmpty() && s.faltan > 0) return
+            s.empezo = true
+            tarjetas.clear()
+            foco = 0
+        }
+        if (enResultados && tarjetas.isNotEmpty()) tarjetas += nuevas.sortedBy { rango(s, it) }
+        else {
+            val todas = (tarjetas + nuevas).map { it to rango(s, it) }.sortedBy { it.second }.map { it.first }
+            tarjetas.clear()
+            tarjetas += todas
+        }
+        alCambiar?.invoke()
+    }
+
+    private suspend fun deGuia(s: Sesion) {
+        try {
+            val h = Guia.busca(s.q, s.pagina + 1)
+            s.pagina++
+            s.paginas = h.paginas
+            val nuevas = withContext(Dispatchers.Default) { h.obras.mapNotNull { s.union.agrega(it) } }
+            s.faltan = 0
+            pon(s, nuevas)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError(e)
+            s.sinRed = s.respondieron == 0
+        }
+    }
+
+    private suspend fun deSitio(s: Sesion, x: EnSitio) {
+        val r = withContext(Dispatchers.IO) {
+            try {
+                withTimeoutOrNull(16_000L) { APIRepository(x.api).search(s.q, x.pagina) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                logError(t)
+                null
+            }
+        } as? Resource.Success
+        if (r == null) {
+            x.sigue = false
+            return
+        }
+        s.respondieron++
+        s.sinRed = false
+        x.sigue = r.value.hasNext && r.value.items.isNotEmpty()
+        x.pagina++
+        val puestas = withContext(Dispatchers.Default) {
+            r.value.items.filter(Rastreo::sirve).mapNotNull { s.union.junta(it) }
+        }
+        puestas.forEach { s.enSitios += it.t.clave }
+        pon(s, puestas.filter { it.nueva }.map { it.t })
+    }
+
+    private suspend fun deSitios(s: Sesion) = coroutineScope {
+        s.sitios = sitios().map { EnSitio(it) }
+        val turno = Semaphore(5)
+        s.sitios.forEach { x -> launch { turno.withPermit { deSitio(s, x) } } }
+    }
+
+    /** Al llegar al final se piden las páginas que siguen, de la guía y de los sitios que tengan más. */
+    fun mas() {
+        val s = sesion ?: return
+        if (buscando || siguiente?.isActive == true) return
+        val otros = s.sitios.filter { it.sigue }
+        if (s.pagina >= s.paginas && otros.isEmpty()) return
+        siguiente = viewModelScope.launch {
+            if (s.pagina < s.paginas) launch { deGuia(s) }
+            val turno = Semaphore(3)
+            otros.forEach { x -> launch { turno.withPermit { deSitio(s, x) } } }
+        }
+    }
+}

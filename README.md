@@ -1,112 +1,48 @@
-# CloudStream
+<p align="center"><img src=".github/images/orion-stream.svg" alt="Orión Stream" width="540"></p>
 
-**⚠️ Warning: By default, this app doesn't provide any video sources; you have to install extensions to add functionality to the app.**
-<p align="left"><a href="https://github.com/recloudstream/cloudstream/releases/download/pre-release/app-prerelease-release.apk"><img src=".github/images/download-cloudstream-pre.png" alt="Download Cloudstream Pre-Release" width=430/></a></p>
+# Orión Stream
 
-[![Discord](https://invidget.switchblade.xyz/5Hus6fM)](https://discord.gg/5Hus6fM)
+App de películas y series para Android TV. Se maneja completa con las flechas del control y la letra está pensada para leerse desde el sofá en un televisor de 32 pulgadas.
 
+Está hecha sobre [CloudStream](https://github.com/recloudstream/cloudstream): por dentro usa su motor de sitios, descargas y reproducción; las pantallas del televisor son propias.
 
-## Table of Contents: 
-+ [About Us:](#about_us)
-+ [Installation Steps:](#install_rules)
-+ [Contributing:](#contributing)
-+ [Issues:](#issues)
-  + [Bugs Reports:](#bug_report)
-  + [Enhancement:](#enhancment)
-+ [Extension Development:](#extensions)
-+ [Language Support:](#languages)
-+ [Further Sources](#contact_and_sources)
+## Qué trae
 
+- **Inicio** con la foto de la película a pantalla completa. Abre en lo que dejaste a medias, con los minutos que faltan.
+- **Explorar**: todo el catálogo de la guía pública y de tus sitios en un solo muro, separado por películas, series, anime, documentales, infantil y novelas, y también por género, año, país y sitio.
+- **Lo último**: lo más visto en Netflix Colombia con la fecha de su semana, lo que más se mira hoy en el mundo y los estrenos.
+- **Buscar** en todos los sitios a la vez, por teclado o por voz. Primero sale el nombre exacto, aunque lo escribas sin tildes.
+- **Ficha** con temporadas, episodios con nombre y, en cada uno, los servidores con su calidad y su idioma.
+- **Sonido**: si una fuente llega sin audio, la app pasa sola a otra y sigue en el mismo minuto.
+- **Mi lista**, descargas y perfiles.
 
-<a id="about_us"></a>
+## Qué no trae
 
-## About us: 
+- Sitios de películas ya puestos. De fábrica solo se ve cine libre de [Internet Archive](https://archive.org/details/movies); los demás se agregan como extensiones y cada persona responde por los que use.
+- Canales de televisión en vivo.
+- Contenido para adultos.
+- Publicidad.
 
-**CloudStream is a media center that prioritizes and emphasizes complete freedom and flexibility for users and developers.** 
+## Instalar
 
-CloudStream is an extension-based multimedia player with tracking support. There are extensions to view videos from: 
+1. Baja el instalador de la página de [versiones](https://github.com/SantiagoAgudelo369/orion-stream/releases).
+2. Ábrelo en el televisor y acepta instalar apps de esa fuente.
+3. Agrega tus sitios en Ajustes, Extensiones.
 
-+ [Librevox (audio-books)](https://librivox.org/) 
-+ [Youtube](https://www.youtube.com/)
-+ [Twitch](https://www.twitch.tv/)
-+ [iptv-org (A collection of publicly available IPTV (Internet Protocol television) channels from all over the world.)](https://github.com/iptv-org/iptv) 
-+ [nginx](https://nginx.org/)
-+ And more... 
+Funciona desde Android 6. Está probada en Android TV 10.
 
+## Compilar
 
-**Please don't create illegal extensions or use any that host any copyrighted media.** For more details about our stance on the DMCA and EUCD, you can read about it on our organization: [reCloudStream](https://github.com/recloudstream)
+Hace falta Java 17 y el SDK de Android.
 
-#### Important Copyright Note: 
+```bash
+./gradlew :app:assemblePrereleaseDebug
+./gradlew :app:testPrereleaseDebugUnitTest
+```
 
-Our documentation is unmaintained and open to contributions; therefore, apps and sources, extensions in recommended sources, and recommended apps are not officially moderated or endorsed by CloudStream; if you or another copyright owner identify an extension that breaches your copyright, please let us know. 
+## Créditos y licencia
 
-
-#### Features:
-+ **AdFree**, No ads whatsoever
-+ No tracking/analytics
-+ Bookmarks
-+ Phone and TV support
-+ Chromecast
-+ Extension system for personal customization
-
-
-<a id="install_rules"></a>
-
-## Installation: 
-
-Our documentation provides the steps to install and configure CloudStream for your streaming needs.
-
-[Getting Started With CloudStream:](https://recloudstream.github.io/csdocs/)
-
-<a id="contributing"></a>
-
-## Contributing:
-We **happily** accept any contributions to our project. To find out where you can start contributing towards the project, please look [at our issues tab](/cloudstream/issues)
-
-
-
-<a id="issues"></a> 
- 
-### Issues: 
-While we **actively** accept issues and pull requests, we do require you fill out an [template](https://github.com/recloudstream/cloudstream/issues/new/choose) for issues. These include the following:
-
-<a id="bug_report"></a>
-
-- [Bug Report Template: ](https://github.com/recloudstream/cloudstream/issues/new?assignees=&labels=bug&projects=&template=application-bug.yml)
-  - For bug reports, we want as much info as possible, including your downloaded version of CloudeStream, device and updated version (if possible, current API),
-    expected behavior of the program, and the actual behavior that the program did, most importantly we require clear, reproducible steps of the bug. If your bug can't be       reproduced, it is unlikely we'll work on your issue.
-    
-<a id="enhancment"></a>
-  
-- [Feature Request Template: ](https://github.com/recloudstream/cloudstream/issues/new?assignees=&labels=enhancement&projects=&template=feature-request.yml)
-  - Before adding a feature request, please check to see if a feature request already has been requested.  
-
-
-### Extensions:
- 
-**Further details on creating extensions for CloudStream are found in our documentation.**
-
-[Guide: For Extension Developers](https://recloudstream.github.io/csdocs/devs/gettingstarted/) 
-
-<a id="contact_and_sources"></a>
-
-## Further Sources: 
-
-As well as providing clear install steps, our [website](https://dweb.link/ipns/cloudstream.on.fleek.co/) includes a wide variety of other tools, such as: 
-- [Troubleshooting](https://recloudstream.github.io/csdocs/troubleshooting/)
-- [Further CloudStream Repositories](https://recloudstream.github.io/csdocs/repositories/) 
-- Set-Up for other devices, such as:
-  - [Android TV](https://recloudstream.github.io/csdocs/other-devices/tv/)
-  - [Windows](https://recloudstream.github.io/csdocs/other-devices/windows/)
-  - [Linux](https://recloudstream.github.io/csdocs/other-devices/linux/)
-- And more...
-
-<a id="languages"> </a>  
-
-### Supported languages:
-
-Even if you can't contribute to the code or documentation, we always look for those who can contribute to translation and language support. Your contribution is exceptionally appreciated; you can check our translation from the figure below. 
-
-<a href="https://hosted.weblate.org/engage/cloudstream/">
-  <img src="https://hosted.weblate.org/widgets/cloudstream/-/app/multi-auto.svg" alt="Translation status" />
-</a>
+- [CloudStream](https://github.com/recloudstream/cloudstream) y quienes lo escriben. Esta versión se modifica desde diciembre de 2026 y sale con la misma licencia, [GPL 3.0](LICENSE).
+- Los títulos, las fotos y las sinopsis vienen de [TMDB](https://www.themoviedb.org/). Este producto usa la API de TMDB, pero TMDB no lo avala ni lo certifica.
+- Lo más visto en Netflix sale de [Netflix Top 10](https://www.netflix.com/tudum/top10).
+- La letra es [Red Hat Text](https://github.com/RedHatOfficial/RedHatFont), con [licencia SIL OFL 1.1](docs/licencias/RedHatText-OFL.txt).

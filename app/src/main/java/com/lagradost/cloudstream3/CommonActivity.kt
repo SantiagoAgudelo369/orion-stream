@@ -374,7 +374,8 @@ object CommonActivity {
 
         val currentOverlayTheme =
             when (settingsManager.getString(act.getString(R.string.primary_color_key), "Normal")) {
-                "Normal" -> R.style.OverlayPrimaryColorNormal
+                // Orión: en el televisor todo va en blanco y negro.
+                "Normal" -> if (isLayout(TV)) R.style.OverlayPrimaryColorWhite else R.style.OverlayPrimaryColorNormal
                 "DandelionYellow" -> R.style.OverlayPrimaryColorDandelionYellow
                 "CarnationPink" -> R.style.OverlayPrimaryColorCarnationPink
                 "Orange" -> R.style.OverlayPrimaryColorOrange

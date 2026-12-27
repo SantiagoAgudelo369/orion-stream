@@ -509,6 +509,36 @@
             app:popExitAnim="@anim/exit_anim" />
     </fragment>
 
+    <!-- La ficha del televisor: una sola pieza que se dibuja sola. -->
+    <!-- Solo en el televisor: se abren desde el menú de Orión. -->
+    <fragment
+        android:id="@+id/orbit_explore"
+        android:name="com.lagradost.cloudstream3.orion.ExplorarFragment"
+        android:label="Explorar" />
+
+    <fragment
+        android:id="@+id/orbit_charts"
+        android:name="com.lagradost.cloudstream3.orion.UltimoFragment"
+        android:label="Lo último" />
+
+    <action
+        android:id="@+id/global_to_navigation_ficha"
+        app:destination="@id/navigation_ficha"
+        app:enterAnim="@anim/orion_entra"
+        app:exitAnim="@anim/orion_queda"
+        app:popEnterAnim="@anim/orion_queda"
+        app:popExitAnim="@anim/orion_sale" />
+
+    <fragment
+        android:id="@+id/navigation_ficha"
+        android:name="com.lagradost.cloudstream3.orion.FichaFragment"
+        android:layout_height="match_parent"
+        app:enterAnim="@anim/enter_anim"
+        app:exitAnim="@anim/exit_anim"
+        app:popEnterAnim="@anim/enter_anim"
+        app:popExitAnim="@anim/exit_anim"
+        tools:layout="@layout/fragment_ficha" />
+
     <fragment
         android:id="@+id/navigation_results_tv"
         android:name="com.lagradost.cloudstream3.ui.result.ResultFragmentTv"

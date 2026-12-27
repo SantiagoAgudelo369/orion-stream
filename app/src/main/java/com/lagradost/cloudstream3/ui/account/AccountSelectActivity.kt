@@ -45,6 +45,11 @@ class AccountSelectActivity : FragmentActivity(), BiometricCallback {
     val accountViewModel: AccountViewModel by viewModels()
 
     @SuppressLint("NotifyDataSetChanged")
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        com.lagradost.cloudstream3.orion.Letra.agranda(this, base)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 

@@ -188,7 +188,8 @@ android {
             // entrega 8 (parche tv-ligera de Jeremy: aligera catálogo TV, sin doble centrado, sin zoom de carátula, agrupa títulos iguales) = 30000009.
             // entrega 9 (parche tv-catalogo de Jeremy: marca Orión Stream + fila lateral/catálogo + Top 10 Netflix CO + Lo último + entra directo sin selector si no hay PIN) = 30000010.
             // entrega 10 (sonido: las listas con el sonido aparte se abren enteras, y una fuente sin sonido se cambia sola) = 30000011.
-            versionCode = 30000011
+            // entrega 11 (diseño de pantalla completa, Explorar con todo el catálogo, Buscar nuevo y letra más grande) = 30000012.
+            versionCode = 30000013
         }
     }
 

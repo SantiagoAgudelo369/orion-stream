@@ -23,6 +23,7 @@ import androidx.core.view.isGone
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.ViewModelProvider
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
 import com.lagradost.cloudstream3.plugins.PluginManager
@@ -37,6 +38,7 @@ import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.AllLanguagesName
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
@@ -48,6 +50,8 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.mvvm.observeNullable
+import com.lagradost.cloudstream3.orion.InicioModelo
+import com.lagradost.cloudstream3.orion.InicioTv
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.noneApi
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.randomApi
@@ -623,7 +627,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         override fun run() {
             if (!isResumed || !isLayout(TV)) return
             val recycler = binding?.homeMasterRecycler ?: return
-            if (recycler.scrollState == RecyclerView.SCROLL_STATE_IDLE) homeViewModel.renewIfDue()
+            homeViewModel.renewIfDue()
+            (activity as? MainActivity)?.let { ViewModelProvider(it)[InicioModelo::class.java].renueva() }
             recycler.postDelayed(this, 15*60*1000L)
         }
     }
@@ -699,6 +704,16 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
     @SuppressLint("SetTextI18n")
     override fun onBindingCreated(binding: FragmentHomeBinding) {
+        if (isLayout(TV)) {
+            // El televisor tiene su propia pantalla: las listas y el carrusel de abajo son del teléfono.
+            (activity as? ComponentActivity)?.attachBackPressedCallback("HomeFragment_BackPress") {
+                (activity as? MainActivity)?.abreMenu(binding.root.findViewById(R.id.orion_inicio)) ?: runDefault()
+            }
+            InicioTv.monta(this, binding, homeViewModel) { saveHomepageToTV(it) }
+            homeViewModel.reloadStored()
+            homeViewModel.loadAndCancel(DataStoreHelper.currentHomePage, false)
+            return
+        }
         context?.let { HomeChildItemAdapter.updatePosterSize(it) }
         (activity as? ComponentActivity)?.attachBackPressedCallback("HomeFragment_BackPress") {
             handleTvBackPress(this)

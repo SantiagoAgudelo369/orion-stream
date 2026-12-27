@@ -149,6 +149,9 @@ import kotlin.time.Duration.Companion.milliseconds
 @OptIn(UnstableApi::class)
 class GeneratorPlayer : FullScreenPlayer() {
     companion object {
+        /** Episodio que la ficha pidió ver desde el principio. Se usa una vez y no borra el minuto guardado. */
+        @Volatile var desdeCero: Int? = null
+
         const val NOTIFICATION_ID = 2326
         const val CHANNEL_ID = 7340
         const val STOP_ACTION = "stopcs3"
@@ -324,6 +327,9 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     private fun getPos(): Long {
+        val desdeCeroAhora = desdeCero
+        desdeCero = null
+        if (desdeCeroAhora != null && desdeCeroAhora == viewModel.state.generatorState?.id) return 0L
         val durPos = getViewPos(viewModel.state.generatorState?.id) ?: return 0L
         if (durPos.duration == 0L) return 0L
         if (durPos.position * 100L / durPos.duration > 95L) {

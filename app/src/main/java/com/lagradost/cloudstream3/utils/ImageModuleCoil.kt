@@ -115,7 +115,7 @@ object ImageLoader {
         }
     }
 
-    private fun hasPotentialBrokenHardware(): Boolean {
+    internal fun hasPotentialBrokenHardware(): Boolean {
         val hardware = Build.HARDWARE?.lowercase() ?: ""
         val board = Build.BOARD?.lowercase() ?: ""
         val model = Build.MODEL?.lowercase() ?: ""

@@ -2719,6 +2719,11 @@ class ResultViewModel2 : ViewModel() {
 
     fun hasLoaded() = currentResponse != null
 
+    /** Para la ficha del televisor: qué clase de obra es y quién actúa. */
+    fun tipo(): TvType? = currentResponse?.type
+    fun reparto(): List<Pair<String, String>> = currentResponse?.actors.orEmpty()
+        .map { it.actor.name.trim() to it.roleString.orEmpty().trim() }.filter { it.first.isNotEmpty() }
+
     private fun handleAutoStart(activity: Activity?, autostart: AutoResume?) =
         viewModelScope.launchSafe {
             if (autostart == null || activity == null) return@launchSafe

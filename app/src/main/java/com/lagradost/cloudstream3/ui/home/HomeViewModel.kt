@@ -665,11 +665,8 @@ class HomeViewModel : ViewModel() {
         // Chispa (punto 2): el ranking TMDB corre EN PARALELO con la carga de proveedores, así no suma
         // espera. prefetch nunca lanza (cae a null ante demora/fallo).
         orbitUpdatedAt = System.currentTimeMillis()
-        val trendingJob = async { TrendingRanking.prefetch() }
-        if (isLayout(TV)) launch(Dispatchers.IO) {
-            OrbitGuide.refresh()
-            if (isActive && isCombinedMode) updateOrbitRows()
-        }
+        // Orión: el Inicio del televisor arma sus filas públicas aparte (orion/Guia).
+        val trendingJob = async { if (isLayout(TV)) null else TrendingRanking.prefetch() }
 
         // Chispa (punto 2): arma el destacado/carrusel. esTemprano=true lo hace UNA vez, apenas hay un
         // grupo útil (caché o el primer proveedor), sin esperar al join. esTemprano=false (al completar
@@ -678,6 +675,7 @@ class HomeViewModel : ViewModel() {
         // posición 0 y no se reinserta, así no se mueve el foco de las filas. El anime queda fuera (la
         // unión excluye filas de anime y ordenar() filtra por tipo).
         suspend fun armarYPublicarDestacado(esTemprano: Boolean) {
+            if (isLayout(TV)) return
             val dedupUnion = synchronized(combinedMerge) {
                 val union = expandable.entries.filter { !filaEsAnime(it.value) }
                     .flatMap { it.value.list.list }
@@ -786,7 +784,6 @@ class HomeViewModel : ViewModel() {
             // Al completar el catálogo: recalcula con TODAS las fuentes y aprovecha las coincidencias de
             // las siguientes (si el primer grupo no tenía). Solo reemplaza si el ranking cambió, en el
             // mismo lugar de la fila; si nada cambió, no toca nada (no mueve el foco).
-            if (isLayout(TV)) updateOrbitRows()
             armarYPublicarDestacado(esTemprano = false)
 
             if (previewResponses.isEmpty()) {

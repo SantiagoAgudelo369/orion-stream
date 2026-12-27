@@ -44,6 +44,7 @@ import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavOptions
+import androidx.navigation.fragment.FragmentNavigator
 import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.ui.setupWithNavController
 import androidx.preference.PreferenceManager
@@ -59,6 +60,10 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.navigationrail.NavigationRailView
 import com.lagradost.cloudstream3.chispa.OrbitRail
+import com.lagradost.cloudstream3.orion.BuscarFragment
+import com.lagradost.cloudstream3.orion.Hoja
+import com.lagradost.cloudstream3.orion.MenuOrion
+import com.lagradost.cloudstream3.orion.MiListaFragment
 import com.google.android.material.snackbar.Snackbar
 import com.google.common.collect.Comparators.min
 import com.jaredrummler.android.colorpicker.ColorPickerDialogListener
@@ -506,6 +511,55 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         navHostFragment.navController.currentDestination?.let { updateNavBar(it) }
     }
 
+    /** Pantallas del televisor que llegan hasta el borde; las demás guardan el margen de Ajustes. */
+    private val pantallasEnteras = setOf(
+        R.id.navigation_home, R.id.navigation_search, R.id.navigation_ficha, R.id.navigation_player,
+        R.id.orbit_explore, R.id.orbit_charts
+    )
+
+    private fun esDeOrion(destino: NavDestination) =
+        (destino as? FragmentNavigator.Destination)?.className?.startsWith("com.lagradost.cloudstream3.orion.") == true
+
+    internal fun abreMenu(quien: View?) {
+        findViewById<MenuOrion>(R.id.orion_menu)?.abre(quien ?: currentFocus)
+    }
+
+    /** El menú de Orión reemplaza la barra lateral de fábrica; esa queda oculta y solo lleva la cuenta. */
+    private fun ordenaTelevisor(destino: NavDestination) {
+        val menu = findViewById<MenuOrion>(R.id.orion_menu) ?: return
+        val lugar = when (destino.id) {
+            R.id.navigation_home, R.id.navigation_ficha -> MenuOrion.Lugar.INICIO
+            R.id.navigation_search -> MenuOrion.Lugar.BUSCAR
+            R.id.orbit_explore -> MenuOrion.Lugar.EXPLORAR
+            R.id.orbit_charts -> MenuOrion.Lugar.ULTIMO
+            R.id.navigation_library -> MenuOrion.Lugar.LISTA
+            R.id.navigation_downloads, R.id.navigation_download_child,
+            R.id.navigation_download_queue -> MenuOrion.Lugar.DESCARGAS
+
+            R.id.navigation_settings, R.id.navigation_subtitles, R.id.navigation_chrome_subtitles,
+            R.id.navigation_settings_player, R.id.navigation_settings_updates, R.id.navigation_settings_ui,
+            R.id.navigation_settings_account, R.id.navigation_settings_providers,
+            R.id.navigation_settings_general, R.id.navigation_settings_extensions,
+            R.id.navigation_settings_plugins, R.id.navigation_test_providers -> MenuOrion.Lugar.AJUSTES
+
+            else -> null
+        }
+        menu.isVisible = true
+        menu.cierra(false)
+        menu.lugar = lugar
+        val entera = destino.id in pantallasEnteras || esDeOrion(destino)
+        val borde = if (entera) 0 else PreferenceManager.getDefaultSharedPreferences(this)
+            .getInt(getString(R.string.overscan_key), 0).toPx
+        binding?.homeRoot?.setPadding(borde, borde, borde, borde)
+        binding?.navRailView?.isVisible = false
+        binding?.navView?.isVisible = false
+        binding?.navHostFragment?.apply {
+            layoutParams = (layoutParams as ViewGroup.MarginLayoutParams).apply {
+                marginStart = if (!entera && lugar != null) 75.toPx else 0
+            }
+        }
+    }
+
     private fun updateNavBar(destination: NavDestination) {
         this.hideKeyboard()
 
@@ -514,11 +568,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             !listOf(
                 R.id.navigation_results_phone,
                 R.id.navigation_results_tv,
+                R.id.navigation_ficha,
                 R.id.navigation_player
             ).contains(destination.id)
 
         val isNavVisible = listOf(
             R.id.navigation_home,
+            R.id.orbit_explore,
+            R.id.orbit_charts,
             R.id.navigation_search,
             R.id.navigation_library,
             R.id.navigation_downloads,
@@ -618,6 +675,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 }
             }
         }
+        if (isLayout(TV)) ordenaTelevisor(destination)
     }
 
     //private var mCastSession: CastSession? = null
@@ -685,8 +743,21 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        CommonActivity.dispatchKeyEvent(this, event) ?: super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val hecho = CommonActivity.dispatchKeyEvent(this, event) ?: super.dispatchKeyEvent(event)
+        // En las pantallas de siempre el menú se abre con la flecha izquierda cuando ya no hay nada más a ese lado.
+        if (!hecho && event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && event.action == KeyEvent.ACTION_DOWN &&
+            event.repeatCount == 0 && isLayout(TV)
+        ) {
+            val v = currentFocus
+            val menu = findViewById<MenuOrion>(R.id.orion_menu)
+            if (menu?.lugar != null && !menu.abierto && (v == null || v.focusSearch(View.FOCUS_LEFT) == null)) {
+                menu.abre(v)
+                return true
+            }
+        }
+        return hecho
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean =
         CommonActivity.onKeyDown(this, keyCode, event) ?: super.onKeyDown(keyCode, event)
@@ -705,6 +776,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             // finish() causes a bug on some TVs where player
             // may keep playing after closing the app.
             if (isLayout(TV)) exitProcess(0) else finish()
+            return
+        }
+
+        if (isLayout(TV)) {
+            Hoja(this, "¿Salir de Orión Stream?", listOf(
+                Hoja.Opcion("Salir") { exitProcess(0) },
+                Hoja.Opcion("Quedarme") { },
+            )).muestra()
             return
         }
 
@@ -1196,6 +1275,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 focusOutline.translationY = y.toFloat()*/
             }
         }
+    }
+
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        com.lagradost.cloudstream3.orion.Letra.agranda(this, base)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1697,6 +1781,17 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
         val navController = navHostFragment.navController
 
+        if (isLayout(TV)) {
+            // Buscar y Mi lista del televisor; el celular conserva las suyas. Quien tenga conectada una
+            // cuenta de listas (AniList, MyAnimeList…) sigue viendo la pantalla que las muestra.
+            fun cambia(id: Int, pantalla: Class<*>) {
+                (navController.graph.findNode(id) as? FragmentNavigator.Destination)?.setClassName(pantalla.name)
+            }
+            cambia(R.id.navigation_search, BuscarFragment::class.java)
+            val conCuenta = AccountManager.syncApis.any { it.isAvailable && it.name != AccountManager.localListApi.name }
+            if (!conCuenta) cambia(R.id.navigation_library, MiListaFragment::class.java)
+        }
+
         navController.addOnDestinationChangedListener { _: NavController, navDestination: NavDestination, bundle: Bundle? ->
             // Intercept search and add a query
             updateNavBar(navDestination)
@@ -1857,7 +1952,17 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
         }
 
-        if (rail != null && isLayout(TV)) OrbitRail.install(this,rail)
+        findViewById<MenuOrion>(R.id.orion_menu)?.takeIf { isLayout(TV) }?.apply {
+            alElegir = { l ->
+                binding?.navRailView?.menu?.findItem(l.id)?.let { onNavDestinationSelected(it, navController) }
+            }
+            alSalir = {
+                if (lugar == MenuOrion.Lugar.INICIO && navController.currentDestination?.id == R.id.navigation_home) {
+                    showConfirmExitDialog(settingsManager)
+                    true
+                } else false
+            }
+        }
 
         // Navigation button long click functionality to scroll to top
         for (view in listOf(binding?.navView, binding?.navRailView)) {

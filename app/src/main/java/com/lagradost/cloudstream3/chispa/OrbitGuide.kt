@@ -120,7 +120,7 @@ internal object OrbitGuide {
             return peek(c)
         } finally { lock.unlock() }
     }
-    private fun short(s:String):String = when {
+    fun short(s:String):String = when {
         s.contains("Prime Video",true) -> "Prime Video"
         s.contains("Apple TV",true) -> "Apple TV"
         s.contains("Disney",true) -> "Disney+"
@@ -129,7 +129,7 @@ internal object OrbitGuide {
         s.startsWith("Paramount") -> "Paramount+"
         else -> s.substringBefore(" Amazon Channel").take(17)
     }
-    private fun isAnime(j:JSONObject):Boolean {
+    fun isAnime(j:JSONObject):Boolean {
         val ids = j.optJSONArray("genre_ids") ?: return false
         return j.optString("original_language")=="ja" && (0 until ids.length()).any { ids.optInt(it)==16 }
     }
@@ -151,8 +151,11 @@ internal object OrbitGuide {
         return Shelf(if(kind=="movie") "Cine reciente" else "Series recientes",items,now+8*HOUR)
     }
 
+    /** El Top 10 publicado: títulos en su puesto (1 a 10) y la semana que mide. */
+    data class Semana(val titulos:List<String>, val desde:Long, val hasta:Long)
+
     /** No generated positions. Reject a login page, an old week and a partial/malformed table. */
-    private suspend fun chart(path:String):Shelf? {
+    suspend fun semana(path:String):Semana? {
         val doc = app.get("https://www.netflix.com/tudum/top10/colombia/"+path,
             headers=mapOf("Accept-Language" to "en-US"),cacheTime=120).document
         if (!doc.select("h1").text().contains("Colombia",true)) return null
@@ -163,17 +166,25 @@ internal object OrbitGuide {
         if (dates.size!=2 || dates[1].time-dates[0].time!=6*24*HOUR) return null
         val now=System.currentTimeMillis()
         if (now-dates[1].time !in 0L..11*24*HOUR) return null
-        val items=doc.select("table td[data-uia=top10-table-row-title]").mapNotNull { el ->
+        val rows=doc.select("table td[data-uia=top10-table-row-title]").mapNotNull { el ->
             val n=el.select(".rank").text().toIntOrNull() ?: return@mapNotNull null
             val title=el.select("button").text().trim()
-            if(title.isEmpty() || title.length>155) return@mapNotNull null
-            val base=title.replace(Regex(""": (Season [0-9]+|Limited Series|Part [0-9]+)$"""),"")
-            Listing(title,if(path=="tv") "tv" else "movie",setOf(normalizeWorkTitle(base)),rank=n,service="Netflix")
+            if(title.isEmpty() || title.length>155) null else n to title
         }
-        if(items.map { it.rank } != (1..10).toList()) return null
+        if(rows.map { it.first } != (1..10).toList()) return null
+        return Semana(rows.map { it.second },dates[0].time,dates[1].time)
+    }
+    private val season=Regex(""": (Season [0-9]+|Limited Series|Part [0-9]+)$""")
+    fun sinTemporada(title:String)=title.replace(season,"").trim()
+
+    private suspend fun chart(path:String):Shelf? {
+        val week=semana(path) ?: return null
+        val items=week.titulos.mapIndexed { i,title ->
+            Listing(title,if(path=="tv") "tv" else "movie",setOf(normalizeWorkTitle(sinTemporada(title))),rank=i+1,service="Netflix")
+        }
         val cat=if(path=="tv") "Series" else "Películas"
-        val range=dates.joinToString("–") { fmt("dd/MM").format(it) }
-        return Shelf("$cat · Netflix CO · $range",items,minOf(now+12*HOUR,dates[1].time+11*24*HOUR))
+        val range=listOf(week.desde,week.hasta).joinToString("–") { fmt("dd/MM").format(Date(it)) }
+        return Shelf("$cat · Netflix CO · $range",items,minOf(System.currentTimeMillis()+12*HOUR,week.hasta+11*24*HOUR))
     }
     private val refreshLock=kotlinx.coroutines.sync.Mutex()
     @Volatile private var lastUpdate=0L

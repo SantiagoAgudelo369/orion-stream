@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <com.lagradost.cloudstream3.orion.FichaView
+        android:id="@+id/orion_ficha"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- No se ven: hay extensiones que leen de aquí qué título está abierto. -->
+    <TextView
+        android:id="@+id/result_title"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:focusable="false"
+        android:visibility="invisible" />
+
+    <TextView
+        android:id="@+id/result_meta_site"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:focusable="false"
+        android:visibility="invisible" />
+</FrameLayout>

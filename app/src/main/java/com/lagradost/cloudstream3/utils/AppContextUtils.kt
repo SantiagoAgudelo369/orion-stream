@@ -716,7 +716,9 @@ object AppContextUtils {
     //private val viewModel: ResultViewModel by activityViewModels()
 
     private fun getResultsId(): Int {
-        return if (Globals.isLayout(Globals.TV or Globals.EMULATOR)) {
+        return if (Globals.isLayout(Globals.TV)) {
+            R.id.global_to_navigation_ficha
+        } else if (Globals.isLayout(Globals.EMULATOR)) {
             R.id.global_to_navigation_results_tv
         } else {
             R.id.global_to_navigation_results_phone

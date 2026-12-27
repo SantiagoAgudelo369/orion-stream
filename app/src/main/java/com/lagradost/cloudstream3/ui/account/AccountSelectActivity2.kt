@@ -38,6 +38,11 @@ class AccountSelectActivity2 : FragmentActivity(), BiometricCallback {
         const val IS_EDITING_FROM_MAIN_ACTIVITY = "isEditingFromMainActivity"
     }
 
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        com.lagradost.cloudstream3.orion.Letra.agranda(this, base)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 

@@ -28,7 +28,7 @@
             android:id="@+id/nav_rail_view"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
-            android:background="#0A1422"
+            android:background="#000000"
             android:descendantFocusability="afterDescendants"
             android:maxWidth="@dimen/nav_rail_view_width"
             android:minWidth="@dimen/nav_rail_view_width"
@@ -92,6 +92,12 @@
                 tools:ignore="FragmentTagUsage" />
         </LinearLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>
+
+    <com.lagradost.cloudstream3.orion.MenuOrion
+        android:id="@+id/orion_menu"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
 
     <androidx.compose.ui.platform.ComposeView
         android:id="@+id/compose_view"
