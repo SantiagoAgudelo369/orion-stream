@@ -6,6 +6,7 @@ import com.lagradost.cloudstream3.ui.player.SelectedLinkGenerator
 import com.lagradost.cloudstream3.ui.player.SubtitleData
 import com.lagradost.cloudstream3.ui.player.VideoGenerator
 import com.lagradost.cloudstream3.ui.player.choosePlayback
+import com.lagradost.cloudstream3.ui.player.chooseSourceWithSound
 import com.lagradost.cloudstream3.ui.player.linkIdentityKey
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
@@ -237,5 +238,39 @@ class ChispaPlaybackSelectionTest {
         // En el episodio 9 NO se fuerza el elegido: solo lo que da el base.
         assertTrue(emitted.none { linkIdentityKey(it) == linkIdentityKey(bChosen) })
         assertTrue(emitted.any { linkIdentityKey(it) == linkIdentityKey(a) })
+    }
+
+    // --- chooseSourceWithSound: la fuente abrió sin sonido, cuál sigue ---
+
+    /** Lista con la forma de una real: castellano (7kq...) y subtitulada (9hw...), lista y mp4. */
+    private val voe = listOf(
+        "https://cdn-k1m2n3p4q5r6.example.com/engine/hls2/01/00012/7kqzt2vbn4wd_,n,.urlset/index-v1.m3u8?t=a1b2c3d4e5",
+        "https://cdn-s7t8u9v1w2x3.example.com/engine/hls2-c/01/00012/9hwmr5cxp8lt_,n,.urlset/index-v1.m3u8?t=a1b2c3d4e5",
+        "https://cdn-y4z5a6b7c8d9.example.com/engine/download/01/00012/9hwmr5cxp8lt_n.mp4?t=a1b2c3d4e5",
+        "https://cdn-k1m2n3p4q5r6.example.com/engine/download/01/00012/7kqzt2vbn4wd_n.mp4?t=a1b2c3d4e5",
+    )
+
+    @Test
+    fun `sin sonido prefiere el mismo video y no otro idioma`() {
+        val todas = voe.map { true }
+        assertEquals("castellano sigue en castellano", 3, chooseSourceWithSound(voe, todas, 0))
+        assertEquals("subtitulada sigue en subtitulada", 2, chooseSourceWithSound(voe, todas, 1))
+    }
+
+    @Test
+    fun `sin sonido y sin el mismo video sigue con la lista y da la vuelta`() {
+        val urls = listOf("https://a/v.m3u8", "https://b/v.m3u8", null, "https://d/v.m3u8")
+        val todas = urls.map { true }
+        assertEquals(1, chooseSourceWithSound(urls, todas, 0))
+        assertEquals("al final vuelve al principio", 0, chooseSourceWithSound(urls, todas, 3))
+        assertEquals("salta las que no sirven", 3, chooseSourceWithSound(urls, listOf(true, false, false, true), 0))
+        assertEquals("el actual ya no está en la lista", 0, chooseSourceWithSound(urls, todas, -1))
+    }
+
+    @Test
+    fun `sin sonido y sin nada por intentar no elige ninguna`() {
+        assertEquals(null, chooseSourceWithSound(listOf("https://a/v.m3u8"), listOf(true), 0))
+        assertEquals(null, chooseSourceWithSound(voe, voe.map { false }, 0))
+        assertEquals(null, chooseSourceWithSound(emptyList(), emptyList(), -1))
     }
 }

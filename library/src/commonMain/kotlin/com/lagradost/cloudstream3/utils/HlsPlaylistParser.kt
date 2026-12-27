@@ -1321,7 +1321,9 @@ object HlsPlaylistParser {
         way to detect this from the m3u8 playlist
          */
         fun mustContainAudio(playlist: HlsMultivariantPlaylist): Boolean =
-            audioGroupId == null || (playlist.audios.firstOrNull { it.groupId == audioGroupId }?.url == null)
+            audioGroupId == null || playlist.audios.filter { it.groupId == audioGroupId }
+                // One group may have the original sound inside of the video, and the dubs in their own playlist
+                .let { group -> group.isEmpty() || group.any { it.url == null } }
     }
 
     data class Rendition(
@@ -1998,11 +2000,10 @@ object HlsPlaylistParser {
                         }
                     }
                     val format = formatBuilder.copy(sampleMimeType = sampleMimeType)
-                    if (url != null) {
-                        //formatBuilder.setMetadata(metadata)
-                        audios.add(Rendition(url, format, groupId, name))
-                    } else if (variant != null) {
-                        // TODO: Remove muxedAudioFormat and add a Rendition with a null url to audios.
+                    //formatBuilder.setMetadata(metadata)
+                    audios.add(Rendition(url, format, groupId, name))
+                    if (url == null && variant != null) {
+                        // TODO: Remove muxedAudioFormat, audios has it with a null url.
                         muxedAudioFormat = format
                     }
                 }

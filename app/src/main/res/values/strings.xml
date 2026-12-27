@@ -312,6 +312,9 @@
     <string name="podcast_singular">Podcast</string>
     <string name="video_singular">Video</string>
     <string name="source_error">Source error</string>
+    <string name="source_without_sound">This source has no sound, switched to another one</string>
+    <string name="no_source_with_sound">None of the sources has sound</string>
+    <string name="only_source_without_sound">This source has no sound</string>
     <string name="remote_error">Remote error</string>
     <string name="render_error">Renderer error</string>
     <string name="encoding_error">Encoding error</string>

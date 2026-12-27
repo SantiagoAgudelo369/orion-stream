@@ -33,6 +33,7 @@ import androidx.core.content.edit
 import androidx.core.text.toSpanned
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
@@ -240,6 +241,68 @@ class GeneratorPlayer : FullScreenPlayer() {
             player.setPreferredAudioTrack(preferredAudioTrackLanguage)
         }
         updatePlayerInfo()
+
+        if (player.hasPictureWithoutSound()) onSourceWithoutSound()
+    }
+
+    // Orión: sources of this video that turned out to have picture and no sound
+    private val soundlessLinks = mutableSetOf<VideoLink>()
+
+    // Orión: the source without sound where the search for another one started
+    private var soundSearchStart: VideoLink? = null
+
+    // Nothing better than the current source without sound, but more sources may still arrive
+    private val isWaitingForSound: Boolean
+        get() = soundSearchStart != null && currentSelectedLink in soundlessLinks
+
+    private fun onSourceWithoutSound() {
+        val link = currentSelectedLink ?: return
+        // Already known, so it plays because the user picked it again or because nothing else has sound
+        if (!soundlessLinks.add(link)) return
+        Log.i(TAG, "No sound in source ${link.first?.name}")
+        switchToSourceWithSound()
+    }
+
+    /** The next source worth trying for sound, it skips those that failed or are known to have none. */
+    private fun nextSourceWithSound(links: List<DisplayLink>): DisplayLink? =
+        chooseSourceWithSound(
+            urls = links.map { it.link.first?.url },
+            usable = links.map {
+                it.shouldUseLink && it.link !in soundlessLinks && it.link !in viewModel.state.erroredLinks
+            },
+            current = links.indexOfFirst { it.link == currentSelectedLink }
+        )?.let { links[it] }
+
+    /** Moves on to the next source, at the same position, until one of them has sound. */
+    private fun switchToSourceWithSound() {
+        val start = soundSearchStart ?: currentSelectedLink ?: return
+        soundSearchStart = start
+
+        // Nobody asked for this source, so it must not start to play if the app is no longer on the screen
+        val autoPlay = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        val state = viewModel.state
+        val links = state.sortLinks(currentQualityProfile)
+        val next = nextSourceWithSound(links)
+
+        if (next != null) {
+            showToast(R.string.source_without_sound, Toast.LENGTH_SHORT)
+            loadLink(next.link, true, autoPlay)
+        } else if (state.loading !is Resource.Loading) {
+            showToast(
+                if (links.size > 1) R.string.no_source_with_sound else R.string.only_source_without_sound,
+                Toast.LENGTH_LONG
+            )
+            // It may just be a silent film, so go back to where it was
+            if (start != currentSelectedLink && start !in state.erroredLinks) {
+                loadLink(start, true, autoPlay)
+            }
+        }
+    }
+
+    /** Plays the source picked by the user, who keeps it even if it is known to have no sound. */
+    private fun loadPickedLink(link: VideoLink) {
+        soundSearchStart = null
+        loadLink(link, true)
     }
 
     override fun playerStatusChanged() {
@@ -512,7 +575,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
     }
 
-    private fun loadLink(link: VideoLink?, sameEpisode: Boolean) {
+    private fun loadLink(link: VideoLink?, sameEpisode: Boolean, autoPlay: Boolean = true) {
         if (link == null) return
         isPlayerActive.set(true)
         // manage UI
@@ -542,18 +605,21 @@ class GeneratorPlayer : FullScreenPlayer() {
         context?.let { ctx ->
             val (url, uri) = link
             val subtitles = viewModel.state.subtitles
+            // The position of a live stream only makes sense in the source that it comes from
+            val isLive = (currentMeta as? ResultEpisode)?.tvType?.isLiveStream() == true
             player.loadPlayer(
                 ctx,
                 sameEpisode,
                 url,
                 uri,
-                startPosition = if (sameEpisode) null else {
+                startPosition = if (sameEpisode && !isLive) null else {
                     if (isNextEpisode) 0L else getPos()
                 },
                 subtitles,
                 (if (sameEpisode) currentSelectedSubtitles else null) ?: getAutoSelectSubtitle(
                     subtitles, settings = true, downloads = true
                 ),
+                autoPlay = autoPlay,
                 preview = true
             )
         }
@@ -1410,7 +1476,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                     }
                     if (init) {
                         filteredLinks.getOrNull(sourceIndex)?.let {
-                            loadLink(it.link, true)
+                            loadPickedLink(it.link)
                         }
                     }
                     sourceDialog.dismissSafe(activity)
@@ -1741,6 +1807,14 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     private fun getNextLink(): DisplayLink? {
         val links = viewModel.state.sortLinks(currentQualityProfile)
+        if (soundlessLinks.isNotEmpty()) {
+            // Looking for sound does not follow the order of the list. If all that is left has no sound,
+            // then watching it like that still beats closing the video.
+            return nextSourceWithSound(links) ?: links.firstOrNull {
+                it.link in soundlessLinks && it.link != currentSelectedLink &&
+                        it.link !in viewModel.state.erroredLinks
+            }
+        }
         val currentIndex = links.indexOfFirst { it.link == currentSelectedLink }
         val nextPotentialLink =
             links.withIndex().firstOrNull { it.index > currentIndex && it.value.shouldUseLink }
@@ -2426,6 +2500,8 @@ class GeneratorPlayer : FullScreenPlayer() {
         lastRecordedPosition = 0L
         currentSelectedSubtitles = null
         currentSelectedLink = null
+        soundlessLinks.clear()
+        soundSearchStart = null
         isPlayerActive.set(false)
         binding?.overlayLoadingSkipButton?.isVisible = false
         binding?.playerLoadingOverlay?.isVisible = true
@@ -2572,6 +2648,8 @@ class GeneratorPlayer : FullScreenPlayer() {
                     startPlayer(loadingDone = true)
                 }
             }
+
+            if (isWaitingForSound) switchToSourceWithSound()
         }
 
         observe(viewModel.currentLinks) { (_, instance) ->
@@ -2593,6 +2671,8 @@ class GeneratorPlayer : FullScreenPlayer() {
                     text = "${context.getString(R.string.skip_loading)} (${usableLinks})"
                 }
             }
+
+            if (isWaitingForSound) switchToSourceWithSound()
 
             safe {
                 if (!isPlayerActive.get() && viewModel.state.links.any { link ->

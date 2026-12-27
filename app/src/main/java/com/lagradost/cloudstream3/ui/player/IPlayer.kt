@@ -270,6 +270,9 @@ interface IPlayer {
 
     fun getVideoTracks(): CurrentTracks
 
+    /** True if the source is open and has picture, but no sound that this device can play. */
+    fun hasPictureWithoutSound(): Boolean = false
+
     /**
      * Original video aspect ratio used for PiP mode
      *

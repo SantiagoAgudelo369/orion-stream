@@ -65,6 +65,37 @@ fun choosePlayback(
 }
 
 /**
+ * Códigos largos de la ruta ("7kqzt2vbn4wd"), sin el dominio ni los parámetros. Los servidores
+ * entregan un mismo video como lista (m3u8) y como mp4, con el mismo código en las dos direcciones.
+ */
+private fun uploadCodes(url: String): Set<String> =
+    url.substringAfter("://").substringAfter('/', "").substringBefore('?').substringBefore('#')
+        .split('/', '.', ',', '_', '-')
+        .filterTo(mutableSetOf()) { code ->
+            code.length >= 8 && code.any(Char::isDigit) && code.any(Char::isLetter)
+        }
+
+/**
+ * Qué fuente poner cuando la actual trae imagen pero ningún sonido que se pueda reproducir.
+ * Función pura (sin Android) para poder probarla sin dispositivo.
+ *
+ * Prefiere el mismo video en el mismo servidor, que conserva idioma y versión. Si no lo hay, sigue
+ * con la próxima fuente de la lista y da la vuelta al llegar al final.
+ *
+ * @param urls    dirección de cada enlace, en el MISMO orden en que el reproductor los ve.
+ * @param usable  si cada enlace se puede intentar (sin los que fallaron o ya se sabe que son mudos).
+ * @param current posición del enlace actual, o -1 si ya no está en la lista.
+ * @return posición de la fuente que sigue, o null si no queda ninguna por intentar.
+ */
+fun chooseSourceWithSound(urls: List<String?>, usable: List<Boolean>, current: Int): Int? {
+    val codes = urls.getOrNull(current)?.let(::uploadCodes).orEmpty()
+    val options = (urls.indices.drop(current + 1) + urls.indices.take(maxOf(current, 0)))
+        .filter { usable[it] }
+    return options.firstOrNull { i -> urls[i]?.let(::uploadCodes).orEmpty().any { it in codes } }
+        ?: options.firstOrNull()
+}
+
+/**
  * Generador que envuelve al generador real y, para el episodio elegido, garantiza que el servidor
  * que el usuario escogió esté presente para reproducirlo EXACTO (emparejado por clave estable):
  *  - delega en el generador base, que re-resuelve TODOS los servidores con urls vigentes, de modo

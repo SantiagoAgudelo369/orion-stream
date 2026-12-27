@@ -348,6 +348,9 @@
     <string name="documentaries_singular">Documental</string>
     <string name="asian_drama_singular">Drama asiático</string>
     <string name="source_error">Error de fuente</string>
+    <string name="source_without_sound">Esa fuente venía sin sonido, se cambió a otra</string>
+    <string name="no_source_with_sound">Ninguna fuente trae sonido</string>
+    <string name="only_source_without_sound">Esta fuente no trae sonido</string>
     <string name="remote_error">Error remoto</string>
     <string name="render_error">Error del renderizador</string>
     <string name="storage_error">Error de descarga, verifique los permisos de almacenamiento</string>

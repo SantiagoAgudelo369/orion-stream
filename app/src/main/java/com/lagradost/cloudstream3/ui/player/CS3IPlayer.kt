@@ -322,11 +322,13 @@ class CS3IPlayer : IPlayer {
             playbackPosition = it
         }
 
-        // we want autoplay because of TV and UX
-        isPlaying = autoPlay ?: isPlaying
-
         // release the current exoplayer and cache
+        val wasPlaying = isPlaying
         releasePlayer()
+
+        // we want autoplay because of TV and UX
+        // Orión: this has to be after releasePlayer, as it pauses the old player and that ends up here
+        isPlaying = autoPlay ?: wasPlaying
 
         pendingPreview = null
         if (link != null) {
@@ -572,6 +574,13 @@ class CS3IPlayer : IPlayer {
                 isSelected = group.isTrackSelected(formatIndex),
             )
         }
+    }
+
+    override fun hasPictureWithoutSound(): Boolean {
+        // Empty until the source is opened
+        val tracks = exoPlayer?.currentTracks ?: return false
+        // ExoPlayer still plays the tracks that exceed the reported capabilities, so they count as sound
+        return tracks.containsType(TRACK_TYPE_VIDEO) && !tracks.isTypeSupported(TRACK_TYPE_AUDIO, true)
     }
 
     override fun getVideoTracks(): CurrentTracks {
@@ -1239,7 +1248,9 @@ class CS3IPlayer : IPlayer {
                     }
 
                     val audioDecoding = when (settings.player.audioSoftwareDecoding.get()) {
-                        SoftwareDecoding.Automatic -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+                        // Orión: with hardware first, Dolby and DTS are sent as they are if the TV says that it
+                        // takes them. Some TVs say so and stay silent, so here they are always decoded.
+                        SoftwareDecoding.Automatic -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
                         SoftwareDecoding.Hardware -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
                         SoftwareDecoding.HardwareThenSoftware -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
                         SoftwareDecoding.SoftwareThenHardware -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER

@@ -140,17 +140,28 @@ object M3u8Helper2 {
         val parsed = HlsPlaylistParser.parse(m3u8.streamUrl, response)
 
         var anyFound = false
+        // Best quality among the variants that only carry the picture, null if there are none
+        var pictureOnlyQuality: Int? = null
         if (parsed != null) {
             for (video in parsed.variants) {
-                // The m3u8 should not be split it that causes a loss of audio, however this can not be done reliably
-                // Therefore that should be figured out on the extension level, so only "trick play" is checked for
                 if (video.isTrickPlay()) {
                     //println("Denied m3u8Generation, isTrickPlay = ${video.isTrickPlay()} containsAudio = ${video.containsAudio()}, codec = ${video.format.codecs}, url = ${video.url}")
                     continue
                 }
 
-                anyFound = true
                 val quality = video.format.height
+
+                // The sound of this variant lives in a playlist of its own (#EXT-X-MEDIA:TYPE=AUDIO with an URI).
+                // Opening the variant by itself would play the picture without any sound, and as it is the only
+                // link with a known quality it would also be picked first. Only the "Master Playlist" has both, so
+                // that one is returned in its place. In the rare case where the variant did contain sound the
+                // "Master Playlist" is still correct, so nothing is lost by not being able to tell for sure.
+                if (!video.isPlayableStandalone(parsed)) {
+                    pictureOnlyQuality = maxOf(pictureOnlyQuality ?: 0, quality)
+                    continue
+                }
+
+                anyFound = true
                 list.add(
                     M3u8Helper.M3u8Stream(
                         streamUrl = video.url.toString(),
@@ -162,10 +173,12 @@ object M3u8Helper2 {
         }
 
         // If it is not a "Master Playlist", or if it does not contain any playable "Media Playlist" or if it should return itself
-        if (parsed == null || !anyFound || returnThis) {
+        // or if it is the only way of getting the sound of some variant
+        if (parsed == null || !anyFound || returnThis || pictureOnlyQuality != null) {
             // Only include it if is a "Media Playlist" (any TS files are found), or if it is a "Master Playlist" (parsing is non null)
             if (parsed != null || TS_EXTENSION_REGEX.containsMatchIn(response)) {
-                list += m3u8
+                // It takes the quality of the variants it replaces, to keep their place in the list of sources
+                list += m3u8.copy(quality = m3u8.quality ?: pictureOnlyQuality?.takeIf { it > 0 })
             } else {
                 Log.i(TAG, "M3u8 Playlist is not a \"Master Playlist\" nor a \"Media Playlist\". Removing this link as it is invalid and will not open in player: ${m3u8.streamUrl}")
             }
