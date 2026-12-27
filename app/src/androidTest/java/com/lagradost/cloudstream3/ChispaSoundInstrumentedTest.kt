@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3
 
+import android.Manifest
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.media3.common.C
@@ -117,6 +118,10 @@ class ChispaSoundInstrumentedTest {
     fun prepare() {
         server = AssetServer()
         setKey(HAS_DONE_SETUP_KEY, true)
+        // En un emulador nuevo la app pide el permiso de archivos al abrir, y ese aviso la deja tapada
+        listOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE).forEach {
+            runCatching { instr.uiAutomation.grantRuntimePermission(instr.targetContext.packageName, it) }
+        }
     }
 
     @After
