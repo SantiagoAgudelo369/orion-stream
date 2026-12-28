@@ -1780,7 +1780,10 @@ class GeneratorPlayer : FullScreenPlayer() {
         )
 
         val meta = arrayOf(
-            episode?.episode?.takeIf { !load.type.isMovieType() }?.let { e ->
+            episode?.episode?.takeIf { e ->
+                // Hay sitios que guardan una película como «temporada 1, episodio 1».
+                !load.type.isMovieType() && (e > 1 || (episode.season ?: 1) > 1 || (viewModel.generator?.videos?.size ?: 0) > 1)
+            }?.let { e ->
                 episode.season?.let { getString(R.string.orion_rep_temporada_episodio, it, e) }
                     ?: getString(R.string.orion_rep_solo_episodio, e)
             },

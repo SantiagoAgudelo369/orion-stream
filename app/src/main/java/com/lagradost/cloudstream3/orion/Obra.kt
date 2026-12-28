@@ -43,12 +43,73 @@ internal data class Obra(
     val reparto: List<String> = emptyList(),
     val gente: Boolean = false,             // ya se pidió el reparto
     val guardada: Long = 0L,
+    val generoIds: List<Int> = emptyList(), // todos, para saber qué clase de título es
+    val forma: String = "",                 // cómo la rotula la guía: Scripted, Miniseries, Reality…
+    val episodios: Int = 0,
+    val acabada: Boolean = false,           // la serie ya no saca más episodios
+    val ultimoDia: String = "",             // cuándo salió su último episodio, y cuál fue
+    val ultimoT: Int = 0,
+    val ultimoE: Int = 0,
+    val estrenoT: String = "",              // cuándo empezó esa temporada
+    val sala: String = "",                  // cuándo llegó a cines
+    val casa: String = "",                  // desde cuándo se puede ver en casa
+    val version: Int = 0,
 ) {
     /** Un título del Top 10 que la guía no tiene: se muestra su nombre y nada más. */
     val soloNombre: Boolean get() = id < 0
     val clave: String get() = "$tipo-$id"
     val anio: Int? get() = fecha.take(4).toIntOrNull()?.takeIf { it in 1870..2100 }
     val serie: Boolean get() = tipo == "tv"
+    val formato: String get() = if (serie) "Serie" else "Película"
+
+    private fun es(id: Int, nombre: String) = id in generoIds || nombre in generos
+
+    /** Qué es, dicho como lo diría una persona. En la guía «tv» también son los noticieros y los concursos. */
+    val clase: String get() = when {
+        idioma == "ja" && es(16, "animación") -> "Anime"
+        serie -> when {
+            forma == "Talk Show" || forma == "Reality" -> "Programa"
+            forma == "News" -> "Noticias"
+            forma == "Documentary" -> "Docuserie"
+            es(10767, "entrevistas") || es(10764, "telerrealidad") -> "Programa"
+            es(10763, "noticias") -> "Noticias"
+            es(99, "documental") -> "Docuserie"
+            es(10766, "telenovela") -> "Novela"
+            episodios == 1 && acabada -> "Especial"
+            forma == "Miniseries" -> "Miniserie"
+            else -> "Serie"
+        }
+        es(99, "documental") -> "Documental"
+        generoIds == listOf(10402) -> "Concierto"
+        EVENTO.containsMatchIn(titulo) -> "Evento"
+        minutos in 1..39 -> "Corto"
+        else -> "Película"
+    }
+
+    /** Los géneros, sin repetir lo que ya dijo la clase. */
+    val temas: List<String> get() = generos.filter { it !in DICHOS && !(it == "animación" && clase == "Anime") }
+
+    /** Está en cartelera y todavía no ha salido para ver en casa. Sin fecha de salida anunciada solo se cree un tiempo. */
+    fun enCines(hoy: String = Frases.dia()): Boolean =
+        servicio == null && sala.isNotEmpty() && sala <= hoy && (casa.isEmpty() || casa > hoy) &&
+            (Frases.diasEntre(sala, hoy) ?: 999) < if (casa.isEmpty()) 75 else 200
+
+    /** Lo que la hace nueva, si lo es: «Salió hace 3 días», «Episodio nuevo ayer», «Todavía en cines». */
+    fun novedad(hoy: String = Frases.dia()): String? {
+        Renglones.estreno(this)?.let { return it }
+        fun nueva(dia: String, plazo: Int) = Frases.diasEntre(dia, hoy)?.let { it in 0..plazo } == true
+        return when {
+            serie -> when {
+                !nueva(ultimoDia, 13) -> null
+                ultimoT > 1 && nueva(estrenoT, 13) -> "Temporada $ultimoT nueva"
+                ultimoT <= 1 && nueva(fecha, 13) -> "Estreno " + Frases.haceLargo(fecha, hoy)
+                else -> "Episodio nuevo " + Frases.haceLargo(ultimoDia, hoy)
+            }
+            nueva(casa, NUEVA) -> "Salió " + Frases.haceLargo(casa, hoy)
+            enCines(hoy) -> "Todavía en cines"
+            else -> null
+        }
+    }
 
     /** «**Fulana** dirige, con **A** y **B**»; lo que va en negrita lleva true. */
     fun creditos(): List<Pair<String, Boolean>> {
@@ -71,9 +132,17 @@ internal data class Obra(
         put("servicio", servicio); put("logo", logo); put("fondos", JSONArray(fondos))
         put("foto", foto); put("foto2", foto2); put("idioma", idioma); put("dirige", JSONArray(dirige))
         put("reparto", JSONArray(reparto)); put("gente", gente); put("guardada", guardada)
+        put("gid", JSONArray(generoIds)); put("forma", forma); put("episodios", episodios); put("acabada", acabada)
+        put("ultimoDia", ultimoDia); put("ultimoT", ultimoT); put("ultimoE", ultimoE); put("estrenoT", estrenoT)
+        put("sala", sala); put("casa", casa); put("version", version)
     }
 
     companion object {
+        /** Cuántos días se sigue diciendo que una película es nueva en casa. */
+        const val NUEVA = 60
+        private val DICHOS = setOf("documental", "entrevistas", "telerrealidad", "noticias", "telenovela")
+        private val EVENTO = Regex("""^(WWE|AEW|UFC|NXT|TNA)\b""")
+
         fun de(j: JSONObject): Obra? {
             val id = j.optInt("id")
             val titulo = j.texto("titulo") ?: return null
@@ -88,7 +157,12 @@ internal data class Obra(
                 temporadas = j.optInt("temporadas"), servicio = j.texto("servicio"), logo = j.texto("logo"),
                 fondos = j.lista("fondos"), foto = j.texto("foto"), foto2 = j.texto("foto2"),
                 idioma = j.texto("idioma").orEmpty(), dirige = j.lista("dirige"), reparto = j.lista("reparto"),
-                gente = j.optBoolean("gente"), guardada = j.optLong("guardada")
+                gente = j.optBoolean("gente"), guardada = j.optLong("guardada"),
+                generoIds = j.lista("gid").mapNotNull { it.toIntOrNull() }, forma = j.texto("forma").orEmpty(),
+                episodios = j.optInt("episodios"), acabada = j.optBoolean("acabada"),
+                ultimoDia = j.texto("ultimoDia").orEmpty(), ultimoT = j.optInt("ultimoT"), ultimoE = j.optInt("ultimoE"),
+                estrenoT = j.texto("estrenoT").orEmpty(), sala = j.texto("sala").orEmpty(), casa = j.texto("casa").orEmpty(),
+                version = j.optInt("version")
             )
         }
     }
@@ -120,6 +194,47 @@ internal object Frases {
     private fun cal(t: Long) = Calendar.getInstance(bogota, Locale.US).apply { timeInMillis = t }
 
     fun mes(m: Int): String = meses.getOrElse(m - 1) { "" }
+
+    private fun partes(dia: String): List<Int>? =
+        dia.takeIf { it.length == 10 }?.split("-")?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 3 }
+
+    /** Días de una fecha a otra (aaaa-mm-dd); null si alguna no sirve. */
+    fun diasEntre(desde: String, hasta: String): Int? {
+        val a = partes(desde) ?: return null
+        val b = partes(hasta) ?: return null
+        return Dias.de(b[0], b[1], b[2]) - Dias.de(a[0], a[1], a[2])
+    }
+
+    /** «18 dic», para lo que va debajo de una carátula. */
+    fun corta(dia: String, hoy: String = dia()): String = when (diasEntre(dia, hoy)) {
+        null -> ""
+        0 -> "hoy"
+        1 -> "ayer"
+        else -> partes(dia)?.let { "${it[2]} ${mes(it[1]).take(3)}" }.orEmpty()
+    }
+
+    /** «Hoy», «Ayer», «Hace 3 días», «18 dic». */
+    fun hace(dia: String, hoy: String = dia()): String {
+        val n = diasEntre(dia, hoy) ?: return ""
+        return if (n in 2..6) "Hace $n días" else corta(dia, hoy).replaceFirstChar { it.uppercase() }
+    }
+
+    /** «Oct 2026». */
+    fun mesAnio(dia: String): String =
+        partes(dia)?.let { "${mes(it[1]).take(3)} ${it[0]}".trim().replaceFirstChar { c -> c.uppercase() } }.orEmpty()
+
+    /** Lo mismo dentro de una frase: «hace 3 días», «el 18 de diciembre». */
+    fun haceLargo(dia: String, hoy: String = dia()): String {
+        val n = diasEntre(dia, hoy) ?: return ""
+        return if (n in 0..6) hace(dia, hoy).lowercase() else partes(dia)?.let { "el ${it[2]} de ${mes(it[1])}" }.orEmpty()
+    }
+
+    /** Dos escrituras del mismo nombre: «Avatar: Aang, El último Maestro Aire» y «Avatar Aang: El último maestro del aire». */
+    fun casi(a: String, b: String): Boolean {
+        val x = a.split(" ").filter { it.length > 2 }.toSet()
+        val y = b.split(" ").filter { it.length > 2 }.toSet()
+        return min(x.size, y.size) >= 3 && x.intersect(y).size >= max(x.size, y.size) * .75
+    }
 
     /** «1.240». */
     fun miles(n: Int): String = String.format(Locale.US, "%,d", n).replace(',', '.')

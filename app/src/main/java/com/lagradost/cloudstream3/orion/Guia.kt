@@ -31,6 +31,7 @@ import java.io.IOException
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * La guía de Orión: qué se está viendo y los datos de cada título.
@@ -48,6 +49,12 @@ internal object Guia {
     private const val NOMBRE_FALLO = 3 * DIA
     private const val MAXIMO_FICHAS = 1500
 
+    /** Sube cuando la ficha guarda algo que antes no traía. */
+    private const val VERSION = 2
+
+    /** Sube cuando cambia la forma de reconocer un nombre. */
+    private const val BUSCA = 2
+
     class Lista(
         val clave: String,
         val titulo: String,
@@ -59,11 +66,52 @@ internal object Guia {
         val hasta: Long,
     )
 
-    private val ORDEN = listOf("netflix-cine", "netflix-series", "hoy", "cine", "series", "mejor")
-    private val cada = mapOf(
-        "netflix-cine" to 12 * HORA, "netflix-series" to 12 * HORA, "hoy" to 3 * HORA,
-        "cine" to 8 * HORA, "series" to 8 * HORA, "mejor" to 5 * DIA
+    /**
+     * Una fila por género: películas que ya se pueden ver en casa, de las más buscadas con buena nota. La guía le pone
+     * a cada una varios géneros a la vez: lo que se quita en cada fila es para que ninguna salga en dos.
+     */
+    private class Tema(
+        val titulo: String, val genero: String, val sin: String, val nota: String = "6.3",
+        val votos: Int = 300, val anios: Int = 3
     )
+
+    private val TEMAS = linkedMapOf(
+        "accion" to Tema("Acción", "28", "99,16", "6.6", 500),
+        "comedia" to Tema("Comedias", "35", "99,16,10402,28,27,878,53,10751"),
+        "suspenso" to Tema("Suspenso", "53", "99,16,27,28,35,10751"),
+        "terror" to Tema("Terror", "27", "99,16,28"),
+        "drama" to Tema("Drama", "18", "99,16,28,27,35,10751,53", "6.6"),
+        "familia" to Tema("Para ver en familia", "10751", "99", "6.6", 500),
+        "documentales" to Tema("Documentales", "99", "10402", "7", 80, 6),
+    )
+
+    /** Las filas en el orden en que salen, y cada cuánto se renuevan. Primero lo nuevo; nunca dos clases en una sin decirlo. */
+    private val cada = linkedMapOf(
+        "nuevo-cine" to 8 * HORA, "nuevo-series" to 8 * HORA, "nuevo-episodios" to 6 * HORA,
+        "netflix-cine" to 12 * HORA, "netflix-series" to 12 * HORA, "hoy" to 3 * HORA
+    ).apply {
+        TEMAS.keys.forEach { put(it, 3 * DIA) }
+        put("mejor-cine", 5 * DIA)
+        put("mejor-series", 5 * DIA)
+    }
+    private val ORDEN = cada.keys.toList()
+
+    /** Noticieros, concursos, entrevistas y documentales: la guía los guarda como series y no lo son. */
+    const val NO_SERIE = "99,10763,10764,10767"
+
+    /** Lo que va debajo de cada carátula de una fila. */
+    fun pie(lista: String, o: Obra, hoy: String = Frases.dia()): String = when {
+        lista == "nuevo-cine" -> Frases.hace(o.casa, hoy)
+        lista == "nuevo-series" -> Frases.hace(o.fecha, hoy)
+        lista == "nuevo-episodios" -> when {
+            o.ultimoT <= 0 -> Frases.hace(o.ultimoDia, hoy)
+            (Frases.diasEntre(o.estrenoT, hoy) ?: 99) in 0..10 -> "Temporada ${o.ultimoT}"
+            else -> "T${o.ultimoT} E${o.ultimoE}, " + Frases.corta(o.ultimoDia, hoy)
+        }
+        lista.startsWith("netflix") -> o.clase.takeIf { it != "Película" && it != "Serie" }.orEmpty()
+        lista == "hoy" -> if (o.enCines(hoy)) "En cines" else o.clase
+        else -> if (o.votos > 4 && o.nota > 0) "Nota " + Frases.nota(o.nota) else ""
+    }
 
     private val publicadas = MutableStateFlow<List<Lista>>(emptyList())
     val listas: StateFlow<List<Lista>> = publicadas
@@ -73,6 +121,9 @@ internal object Guia {
 
     /** Para Explorar y Buscar: no hacen fila detrás de lo que Inicio prepara por detrás. */
     private val redYa = Semaphore(4)
+
+    /** Las muchas preguntas cortas con que se arma lo nuevo: no le quitan el turno a lo que se está mirando. */
+    private val fondo = Semaphore(3)
     private val abrir = Mutex()
     private val renovar = Mutex()
     private val turnos = Array(17) { Mutex() }
@@ -121,7 +172,7 @@ internal object Guia {
             val clave = j.texto("clave") ?: return@mapNotNull null
             val hasta = j.optLong("hasta")
             if (clave !in ORDEN || hasta <= ahora) return@mapNotNull null
-            val obras = j.optJSONArray("obras").objetos().mapNotNull { Obra.de(it) }.map { leeFicha(it.clave) ?: it }
+            val obras = j.optJSONArray("obras").objetos().mapNotNull { Obra.de(it) }.map { conFechas(leeFicha(it.clave), it) }
             if (obras.isEmpty()) null else Lista(
                 clave, j.texto("titulo").orEmpty(), j.texto("nota").orEmpty(), j.optBoolean("puestos"),
                 obras, j.optLong("traida"), hasta
@@ -152,7 +203,8 @@ internal object Guia {
             JSONArray(f.readText()).objetos().forEach { j ->
                 val k = j.texto("k") ?: return@forEach
                 val vence = j.optLong("v")
-                if (vence > ahora) nombres[k] = Nombre(j.optString("t"), j.optInt("i"), vence)
+                // Lo que antes no se encontró se busca otra vez: ahora también se reconoce el nombre parecido.
+                if (vence > ahora && (j.optInt("i") > 0 || j.optInt("c") >= BUSCA)) nombres[k] = Nombre(j.optString("t"), j.optInt("i"), vence)
             }
         }
     }
@@ -164,7 +216,7 @@ internal object Guia {
         val a = JSONArray()
         synchronized(nombres) {
             nombres.forEach { (k, n) ->
-                a.put(JSONObject().apply { put("k", k); put("t", n.tipo); put("i", n.id); put("v", n.vence) })
+                a.put(JSONObject().apply { put("k", k); put("t", n.tipo); put("i", n.id); put("v", n.vence); put("c", BUSCA) })
             }
         }
         escribe(File(raiz ?: return, "nombres.json"), a.toString())
@@ -189,8 +241,26 @@ internal object Guia {
         archivo(o.clave)?.let { escribe(it, o.json().toString()) }
     }
 
-    private fun vigente(o: Obra) =
-        o.completa && System.currentTimeMillis() - o.guardada in 0 until FICHA_VALE
+    /** Una serie que sigue saliendo o una película que todavía no llega a la casa cambian de una semana a otra. */
+    fun vigente(o: Obra): Boolean {
+        if (!o.completa || o.version < VERSION) return false
+        val vale = when {
+            o.serie && !o.acabada -> 5 * DIA
+            !o.serie && (o.casa.isEmpty() || o.casa > Frases.dia()) && (Frases.diasEntre(o.fecha, Frases.dia()) ?: 999) < 250 -> 4 * DIA
+            else -> FICHA_VALE
+        }
+        return System.currentTimeMillis() - o.guardada in 0 until vale
+    }
+
+    /** La ficha completa con las fechas más frescas de las dos: la lista se renueva más seguido. */
+    private fun conFechas(ficha: Obra?, de: Obra): Obra = if (ficha == null) de else ficha.copy(
+        generoIds = ficha.generoIds.ifEmpty { de.generoIds }, forma = ficha.forma.ifEmpty { de.forma },
+        episodios = if (ficha.episodios > 0) ficha.episodios else de.episodios, acabada = ficha.acabada || de.acabada,
+        sala = de.sala.ifEmpty { ficha.sala }, casa = de.casa.ifEmpty { ficha.casa }
+    ).let {
+        if (de.ultimoDia > it.ultimoDia) it.copy(ultimoDia = de.ultimoDia, ultimoT = de.ultimoT, ultimoE = de.ultimoE, estrenoT = de.estrenoT)
+        else it
+    }
 
     /** Deja las fichas más recientes; las demás se vuelven a pedir si hacen falta. */
     private fun limpia() {
@@ -234,7 +304,34 @@ internal object Guia {
             nota = j.optDouble("vote_average", 0.0).takeIf { it.isFinite() } ?: 0.0,
             votos = j.optInt("vote_count"), generos = Frases.generos(generos),
             afiche = j.texto("poster_path"), fondoBase = j.texto("backdrop_path"),
-            idioma = j.texto("original_language").orEmpty()
+            idioma = j.texto("original_language").orEmpty(), generoIds = generos
+        )
+    }
+
+    /** Cuándo llegó a cines y desde cuándo se puede ver en casa (alquiler, servicio, disco o televisión), en el primer país. */
+    internal fun estrenos(j: JSONObject?): Pair<String, String> {
+        var sala = ""
+        var casa = ""
+        for (p in j?.optJSONArray("results").objetos()) for (r in p.optJSONArray("release_dates").objetos()) {
+            val dia = r.texto("release_date")?.take(10) ?: continue
+            when (r.optInt("type")) {
+                2, 3 -> if (sala.isEmpty() || dia < sala) sala = dia
+                4, 5, 6 -> if (casa.isEmpty() || dia < casa) casa = dia
+            }
+        }
+        return sala to casa
+    }
+
+    /** Qué clase de programa es y cuál fue su último episodio. */
+    internal fun conSerie(o: Obra, j: JSONObject): Obra {
+        val u = j.optJSONObject("last_episode_to_air")
+        val t = u?.optInt("season_number") ?: 0
+        return o.copy(
+            forma = j.texto("type").orEmpty(), temporadas = j.optInt("number_of_seasons"), episodios = j.optInt("number_of_episodes"),
+            acabada = j.optString("status") in setOf("Ended", "Canceled"),
+            ultimoDia = u?.texto("air_date").orEmpty(), ultimoT = t, ultimoE = u?.optInt("episode_number") ?: 0,
+            estrenoT = j.optJSONArray("seasons").objetos().firstOrNull { it.optInt("season_number") == t && t > 0 }
+                ?.texto("air_date").orEmpty()
         )
     }
 
@@ -249,7 +346,18 @@ internal object Guia {
     // ── Ficha completa ─────────────────────────────────────────────────────────────────────────
 
     /** Lo que ya se sabe de un título, sin tocar la red. */
-    fun sabida(o: Obra): Obra = fichas[o.clave] ?: o
+    fun sabida(o: Obra): Obra = conFechas(fichas[o.clave], o)
+
+    /** Si la guía ya dijo qué es la carátula de un sitio: movie o tv. Sin red. */
+    fun tipoSabido(carta: SearchResponse): String? {
+        val (limpios, anio) = partes(carta)
+        return synchronized(nombres) { nombres[claveNombre(carta.type, limpios, anio)] }?.takeIf { it.id > 0 }?.tipo
+    }
+
+    private suspend fun ligera(tipo: String, id: Int): Obra? {
+        val j = pide("$tipo/$id")
+        return basica(j, tipo)?.let { if (tipo == "tv") conSerie(it, j) else it }
+    }
 
     /** Duración, servicio, logotipo y fotos. Si la red falla devuelve lo que haya. */
     suspend fun detalle(o: Obra): Obra {
@@ -260,7 +368,7 @@ internal object Guia {
                 val vieja = leeFicha(o.clave)
                 if (vieja != null && vigente(vieja)) return@withLock vieja
                 try {
-                    traeFicha(o)?.also { guardaFicha(it) } ?: vieja ?: o
+                    traeFicha(o, vieja)?.also { guardaFicha(it) } ?: vieja ?: o
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -271,10 +379,11 @@ internal object Guia {
         }
     }
 
-    private suspend fun traeFicha(o: Obra): Obra? {
+    private suspend fun traeFicha(o: Obra, vieja: Obra?): Obra? {
         val ruta = "${o.tipo}/${o.id}"
         val j = pide(
-            ruta, "append_to_response" to "images,watch/providers,translations", "include_image_language" to "es,en,null"
+            ruta, "append_to_response" to "images,watch/providers,translations" + if (o.serie) "" else ",release_dates",
+            "include_image_language" to "es,en,null"
         )
         val b = basica(j, o.tipo) ?: return null
         val im = j.optJSONObject("images")
@@ -303,13 +412,15 @@ internal object Guia {
             if (resena.isNotEmpty()) break
             resena = pide(ruta, "language" to idioma).texto("overview").orEmpty().replace(Regex("\\s+"), " ")
         }
-        return b.copy(
-            resena = resena, completa = true,
+        val (sala, casa) = if (o.serie) "" to "" else estrenos(j.optJSONObject("release_dates"))
+        // Las fotos ya escogidas se quedan: volver a mirarlas todas es lo más pesado de una ficha.
+        val fotos = vieja?.takeIf { it.foto2 != null && it.foto in fondos && it.foto2 in fondos }
+        return (if (o.serie) conSerie(b, j) else b).copy(
+            resena = resena, completa = true, version = VERSION, sala = sala, casa = casa,
             minutos = if (o.serie) 0 else j.optInt("runtime"),
-            temporadas = if (o.serie) j.optInt("number_of_seasons") else 0,
             servicio = servicio, logo = logo?.texto("file_path"),
             fondos = fondos.ifEmpty { listOfNotNull(b.fondoBase) },
-            foto = FIJAS[o.clave],
+            foto = FIJAS[o.clave] ?: fotos?.foto, foto2 = fotos?.foto2,
             dirige = if (o.serie) j.optJSONArray("created_by").objetos().mapNotNull { it.texto("name") }.take(2)
             else emptyList(),
             guardada = System.currentTimeMillis()
@@ -367,7 +478,7 @@ internal object Guia {
         return o[0].takeIf { it.votos >= 40 && it.votos >= o[1].votos * 4 }
     }
 
-    private suspend fun busca(nombre: String, tipo: String, anio: Int?, idioma: String): Obra? {
+    private suspend fun busca(nombre: String, tipo: String, anio: Int?, idioma: String, vistas: MutableList<Obra>): Obra? {
         val k = Frases.normal(nombre)
         if (k.isEmpty()) return null
         fun sirve(l: List<Obra>) = l.filter {
@@ -378,7 +489,7 @@ internal object Guia {
             val datos = arrayListOf("query" to nombre.take(100), "include_adult" to "false", "language" to idioma)
             if (conAnio && anio != null) datos += (if (tipo == "tv") "first_air_date_year" else "year") to "$anio"
             return pide("search/$tipo", *datos.toTypedArray()).optJSONArray("results").objetos()
-                .mapNotNull { basica(it, tipo) }
+                .mapNotNull { basica(it, tipo) }.also { vistas += it }
         }
         clara(sirve(pregunta(false)), anio)?.let { return it }
         return if (anio == null) null else clara(sirve(pregunta(true)), anio)
@@ -421,7 +532,37 @@ internal object Guia {
     suspend fun identifica(carta: SearchResponse): Obra? =
         identifica(carta.name, carta.type, yearOfSearchResponse(carta))
 
-    suspend fun identifica(nombre: String, tipo: TvType?, suAnio: Int?): Obra? = withContext(Dispatchers.IO) {
+    /** Qué es de verdad la carátula de un sitio, sin bajar su ficha completa. */
+    private suspend fun reconoce(carta: SearchResponse): Obra? =
+        identifica(carta.name, carta.type, yearOfSearchResponse(carta), false)
+
+    /**
+     * Hay sitios que guardan una película como si fuera una serie. Con la pantalla quieta se le pregunta a la guía
+     * por las que se están viendo, y ahí sí se escribe qué es cada una.
+     */
+    suspend fun confirma(l: List<Tarjeta>, alSaber: () -> Unit) {
+        val faltan = l.filter { it.obra == null && !it.buscada && it.carta != null }
+        for (tres in faltan.chunked(3)) {
+            val supo = AtomicBoolean()
+            coroutineScope {
+                tres.forEach { t ->
+                    launch {
+                        val c = t.carta ?: return@launch
+                        val o = reconoce(c)
+                        if (o != null) t.obra = o
+                        t.buscada = o != null || sinFicha(c)
+                        t.pie = null
+                        if (t.buscada) supo.set(true)
+                    }
+                }
+            }
+            // Avisar sin haber sabido nada haría volver a preguntar lo mismo sin parar.
+            if (supo.get()) alSaber()
+        }
+        if (faltan.isNotEmpty()) withContext(Dispatchers.IO) { guardaNombres() }
+    }
+
+    suspend fun identifica(nombre: String, tipo: TvType?, suAnio: Int?, entera: Boolean = true): Obra? = withContext(Dispatchers.IO) {
         val tipos = tiposDe(tipo)
         if (tipos.isEmpty()) return@withContext null
         val (limpios, anio) = partes(nombre, suAnio)
@@ -429,17 +570,30 @@ internal object Guia {
         val ahora = System.currentTimeMillis()
         synchronized(nombres) { nombres[k] }?.takeIf { it.vence > ahora }?.let { n ->
             if (n.id <= 0) return@withContext null
-            return@withContext leeFicha("${n.tipo}-${n.id}") ?: detalle(Obra(n.tipo, n.id, limpios.first()))
+            leeFicha("${n.tipo}-${n.id}")?.let { return@withContext it }
+            return@withContext if (entera) detalle(Obra(n.tipo, n.id, limpios.first())) else try {
+                ligera(n.tipo, n.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError(e)
+                null
+            }
         }
         try {
             var hallada: Obra? = null
             // Hay sitios que guardan una película como serie de un episodio: si no hay serie con ese
             // nombre exacto, se mira entre las películas.
             val otros = tipos + (if (tipos == listOf("tv")) listOf("movie") else emptyList())
+            val vistas = ArrayList<Obra>()
             buscar@ for (idioma in listOf("es-MX", "es-ES")) for (t in otros) for (n in limpios) {
-                hallada = busca(n, t, anio, idioma)
+                hallada = busca(n, t, anio, idioma, vistas)
                 if (hallada != null) break@buscar
             }
+            // Escrita un poco distinto: vale si es del mismo año y no hay otra que se le parezca.
+            if (hallada == null && anio != null) hallada = vistas.distinctBy { it.clave }.filter { o ->
+                o.anio == anio && limpios.any { n -> listOf(o.titulo, o.original).any { Frases.casi(Frases.normal(n), Frases.normal(it)) } }
+            }.singleOrNull()
             synchronized(nombres) {
                 nombres[k] = Nombre(
                     hallada?.tipo.orEmpty(), hallada?.id ?: 0,
@@ -447,7 +601,7 @@ internal object Guia {
                 )
             }
             nombresNuevos = true
-            hallada?.let { detalle(it) }
+            hallada?.let { if (entera) detalle(it) else it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -504,44 +658,127 @@ internal object Guia {
                 }
                 val dias = Frases.semana(s.desde, s.hasta)
                 Lista(
-                    clave, if (tv) "Series más vistas en Netflix Colombia" else "Lo más visto en Netflix Colombia",
-                    if (tv) dias else "películas, $dias", true, obras, ahora, s.hasta + 11 * DIA
+                    clave, if (tv) "Series más vistas en Netflix Colombia" else "Películas más vistas en Netflix Colombia",
+                    dias, true, obras, ahora, s.hasta + 11 * DIA
                 )
             }
 
             "hoy" -> {
                 val obras = lineas(pide("trending/all/day"), null).filter { it.fecha.length == 10 && it.fecha <= hoy }
-                Lista(clave, "Hoy en el mundo", "", false, obras, ahora, finDelDia(ahora))
+                Lista(clave, "Hoy en el mundo", "lo que más se está mirando, según TMDB", false, obras, ahora, finDelDia(ahora))
             }
 
-            "cine", "series" -> {
-                val tv = clave == "series"
+            "nuevo-cine" -> Lista(
+                clave, "Películas nuevas", "ya salieron para ver en casa", false, cineNuevo(ahora, hoy), ahora, ahora + 4 * DIA
+            )
+
+            "nuevo-series" -> Lista(
+                clave, "Series nuevas", "acaban de estrenar", false, seriesNuevas(ahora, hoy), ahora, ahora + 4 * DIA
+            )
+
+            "nuevo-episodios" -> Lista(
+                clave, "Episodios nuevos", "series que siguen, esta semana", false, episodiosNuevos(ahora, hoy), ahora, ahora + 2 * DIA
+            )
+
+            "mejor-cine", "mejor-series" -> {
+                val tv = clave == "mejor-series"
                 val tipo = if (tv) "tv" else "movie"
-                val campo = if (tv) "first_air_date" else "primary_release_date"
-                val desde = Frases.dia(ahora - 90 * DIA)
                 val obras = lineas(
                     pide(
-                        "discover/$tipo", "include_adult" to "false", "watch_region" to "CO",
-                        "with_watch_monetization_types" to "flatrate", "$campo.gte" to desde, "$campo.lte" to hoy,
-                        "sort_by" to "popularity.desc", "vote_count.gte" to "3"
+                        "discover/$tipo", "sort_by" to "vote_average.desc", "vote_count.gte" to if (tv) "2500" else "5000",
+                        "without_genres" to if (tv) NO_SERIE else "99,10402", "include_adult" to "false"
                     ), tipo
-                ).filter { it.fecha in desde..hoy }.sortedByDescending { it.fecha }
-                Lista(clave, if (tv) "Series recientes" else "Cine reciente", "", false, obras, ahora, ahora + 4 * DIA)
+                )
+                Lista(
+                    clave, if (tv) "Las series mejor calificadas" else "Las películas mejor calificadas", "de todos los tiempos, según TMDB",
+                    false, obras, ahora, ahora + 30 * DIA
+                )
             }
 
             else -> {
-                val cine = lineas(
-                    pide("discover/movie", "sort_by" to "vote_average.desc", "vote_count.gte" to "5000",
-                        "without_genres" to "99,10402", "include_adult" to "false"), "movie"
+                val t = TEMAS[clave] ?: return null
+                val desde = Dias.anio() - t.anios
+                val obras = lineas(
+                    pide(
+                        "discover/movie", "with_genres" to t.genero, "without_genres" to t.sin, "include_adult" to "false",
+                        "with_release_type" to "4|5|6", "vote_average.gte" to t.nota, "vote_count.gte" to "${t.votos}",
+                        "primary_release_date.gte" to "$desde-01-01", "primary_release_date.lte" to Frases.dia(ahora - 75 * DIA),
+                        "sort_by" to "popularity.desc"
+                    ), "movie"
                 )
-                val tv = lineas(
-                    pide("discover/tv", "sort_by" to "vote_average.desc", "vote_count.gte" to "2500",
-                        "without_genres" to "99,10767,10764", "include_adult" to "false"), "tv"
+                Lista(
+                    clave, t.titulo, "desde $desde, con nota de ${t.nota.replace('.', ',')} para arriba", false, obras, ahora, ahora + 30 * DIA
                 )
-                val obras = (0 until 12).flatMap { listOfNotNull(cine.getOrNull(it), tv.getOrNull(it)) }
-                Lista(clave, "Las mejor calificadas", "según TMDB", false, obras, ahora, ahora + 30 * DIA)
             }
         }
+    }
+
+    private suspend fun <A> variasDe(l: List<A>, lee: suspend (A) -> List<Obra>): List<Obra> {
+        val (hojas, error) = cadaUna(l, lee)
+        // Se cayó el internet a la mitad: una lista mocha no reemplaza a la completa que ya estaba.
+        if (hojas.count { it == null } * 5 > hojas.size) throw error ?: IOException("La guía no contestó")
+        return hojas.filterNotNull().flatten().distinctBy { it.clave }
+    }
+
+    /**
+     * Lo que acaba de salir para ver en casa, de la más nueva a la más vieja. La fecha de cine no sirve: una película
+     * que estuvo tres meses en cartelera es nueva el día que se puede alquilar o entra a un servicio.
+     */
+    private suspend fun cineNuevo(ahora: Long, hoy: String): List<Obra> {
+        val desde = Frases.dia(ahora - Obra.NUEVA * DIA)
+        val fama = ConcurrentHashMap<String, Double>()
+        // En cualquier país, y aparte lo de aquí cerca, que afuera se busca menos.
+        val hojas = (1..4).map { null to it } + listOf("CO" to 1, "MX" to 1, "ES" to 1)
+        val todas = variasDe(hojas) { (pais, pagina) ->
+            pide(
+                fondo, "discover/movie", "with_release_type" to "4", "release_date.gte" to desde, "release_date.lte" to hoy,
+                "vote_count.gte" to "8", "sort_by" to "popularity.desc", "include_adult" to "false", "page" to "$pagina",
+                *listOfNotNull(pais?.let { "region" to it }).toTypedArray()
+            ).optJSONArray("results").objetos().filter { !OrbitGuide.isAnime(it) }.mapNotNull { j ->
+                basica(j, "movie")?.takeIf { legible(it.titulo) && it.clase == "Película" }
+                    ?.also { fama[it.clave] = j.optDouble("popularity", 0.0) }
+            }
+        }
+        val vieja = Frases.dia(ahora - 540 * DIA)
+        val conocidas = todas.filter { it.fecha >= vieja && (fama[it.clave] ?: 0.0) >= 8 }.sortedByDescending { fama[it.clave] }.take(56)
+        return variasDe(conocidas) { o ->
+            val (sala, casa) = estrenos(pide(fondo, "movie/${o.id}/release_dates"))
+            if (casa in desde..hoy) listOf(o.copy(sala = sala, casa = casa)) else emptyList()
+        }.sortedByDescending { it.casa }.take(36)
+    }
+
+    private val enColombia = listOf("watch_region" to "CO", "with_watch_monetization_types" to "flatrate")
+
+    private suspend fun seriesNuevas(ahora: Long, hoy: String): List<Obra> {
+        val desde = Frases.dia(ahora - 60 * DIA)
+        val f = listOf(
+            "with_type" to "2|4", "without_genres" to NO_SERIE, "first_air_date.gte" to desde, "first_air_date.lte" to hoy,
+            "sort_by" to "popularity.desc", "include_adult" to "false"
+        )
+        return variasDe(
+            listOf(
+                enColombia + ("vote_count.gte" to "5"), enColombia + listOf("vote_count.gte" to "5", "page" to "2"),
+                listOf("with_original_language" to "en|es", "vote_count.gte" to "15")
+            )
+        ) { lineas(pide("discover/tv", *(f + it).toTypedArray()), "tv") }
+            .filter { it.fecha in desde..hoy && it.idioma != "ja" }.sortedByDescending { it.fecha }.take(36)
+    }
+
+    /** Series que ya venían y esta semana sacaron episodio o temporada. */
+    private suspend fun episodiosNuevos(ahora: Long, hoy: String): List<Obra> {
+        val desde = Frases.dia(ahora - 8 * DIA)
+        val f = listOf(
+            "with_type" to "2|4", "without_genres" to "$NO_SERIE,10766,10762", "air_date.gte" to desde, "air_date.lte" to hoy,
+            "first_air_date.lte" to Frases.dia(ahora - 61 * DIA), "sort_by" to "popularity.desc", "include_adult" to "false"
+        )
+        val siguen = variasDe(
+            listOf(
+                enColombia + ("vote_count.gte" to "60"), enColombia + listOf("vote_count.gte" to "60", "page" to "2"),
+                listOf("with_original_language" to "en|es", "vote_count.gte" to "300")
+            )
+        ) { lineas(pide("discover/tv", *(f + it).toTypedArray()), "tv") }.filter { it.idioma != "ja" }
+        return variasDe(siguen.take(36)) { o -> listOf(conSerie(o, pide(fondo, "tv/${o.id}"))) }
+            .filter { it.ultimoDia in desde..hoy }.sortedByDescending { it.ultimoDia }
     }
 
     /** Pide solo lo que ya toca renovar. Cada fila entra apenas llega; ninguna espera a otra. */
@@ -557,7 +794,7 @@ internal object Guia {
                     if (vieja != null && ahora - vieja.traida in 0 until cada.getValue(clave)) return@forEach
                     launch {
                         val nueva = try {
-                            withTimeoutOrNull(45_000L) { trae(clave) }
+                            withTimeoutOrNull(if (clave.startsWith("nuevo")) 150_000L else 60_000L) { trae(clave) }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -690,7 +927,12 @@ internal object Guia {
                     else otros[o.clave]?.titulo?.takeIf { legible(it) }?.let { o.copy(titulo = it) } ?: o
                 }
             }
-            Hojeada(obras.map { fichas[it.clave] ?: it }, j.optInt("total_pages"))
+            // Cuando se pregunta por un país, la fecha que contesta es la de allá, y esa es la que vale.
+            val deAlla = filtros.any { it.first == "region" }
+            Hojeada(
+                obras.map { o -> fichas[o.clave]?.let { if (deAlla && o.fecha.isNotEmpty()) it.copy(fecha = o.fecha) else it } ?: o },
+                j.optInt("total_pages")
+            )
         }
 
     /** Lo que la guía tiene con ese nombre; con el de una persona, sus títulos más conocidos al final. */

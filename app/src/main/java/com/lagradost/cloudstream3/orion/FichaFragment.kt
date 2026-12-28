@@ -99,7 +99,14 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
 
     /** La película. Hay sitios que la guardan como serie de un solo episodio: también vale. */
     private val peli: ResultEpisode?
-        get() = suelta ?: episodios.singleOrNull()?.takeIf { estado.obra?.let { o -> !o.serie && !o.soloNombre } == true }
+        get() = suelta ?: episodios.singleOrNull()?.takeIf { esCine }
+
+    /**
+     * Es una película aunque el sitio la guarde como serie. Si trae varias entradas son sus partes o sus versiones;
+     * con más de cuatro ya no es la misma obra, y manda el sitio.
+     */
+    private val esCine: Boolean
+        get() = estado.obra?.let { o -> !o.serie && !o.soloNombre } == true && episodios.size <= 4
     private var episodios: List<ResultEpisode> = emptyList()
     private var sigue: ResumeWatchingStatus? = null
     private var servidores: Resource<List<FichaServerOption>>? = null
@@ -416,7 +423,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         return episodios.getOrElse(ultimo + 1) { episodios.firstOrNull() }
     }
 
-    private fun esSerie() = if (peli != null) false else episodios.isNotEmpty() || estado.obra?.serie == true
+    private fun esSerie() = if (peli != null || esCine) false else episodios.isNotEmpty() || estado.obra?.serie == true
 
     private fun pinta() {
         val v = vista ?: return
@@ -519,6 +526,10 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
                 l += Accion(VER, "Seguir", s.progress?.let { Frases.reloj(it.progress * 1000L) }.orEmpty())
                 l += Accion(CERO, "Desde el principio")
             } else l += Accion(VER, "Ver")
+            // Guardada como serie puede traer una entrada por versión o por parte: las otras se escogen aquí.
+            if (modelo.seasonSelections.value.orEmpty().size > 1) l += Accion(TEMPORADA, "Ver otra parte")
+            val d = modelo.dubSubSelections.value.orEmpty()
+            if (d.size > 1) l += Accion(AUDIO, "Versión", version(modelo.selectedDubStatusIndex.value?.let { d.getOrNull(it)?.second }))
             l += lista
             l += Accion(BAJA, "Descargar")
             if (avances.isNotEmpty()) l += Accion(AVANCE, "Tráiler")
@@ -527,13 +538,13 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
             if (e != null) l += Accion(VER, if (s != null && e.id == porVer()?.id) "Seguir" else "Ver", capitulo(e))
             else if (texto(pagina?.noEpisodesFoundText).isEmpty()) l += Accion(VER, "Ver", if (estado.verAlHallar) "apenas aparezca" else "")
             val t = modelo.seasonSelections.value.orEmpty()
-            if (t.size > 1) l += Accion(TEMPORADA, "Elegir temporada")
+            if (t.size > 1) l += Accion(TEMPORADA, if (esCine) "Ver otra parte" else "Elegir temporada")
             val d = modelo.dubSubSelections.value.orEmpty()
             if (d.size > 1) l += Accion(AUDIO, "Versión", version(modelo.selectedDubStatusIndex.value?.let { d.getOrNull(it)?.second }))
             val r = modelo.rangeSelections.value.orEmpty()
             if (r.size > 1) l += Accion(TRAMO, "Ir a otro tramo", modelo.selectedRangeIndex.value?.let { r.getOrNull(it) }?.second?.let { tramo(it) }.orEmpty())
             l += lista
-            if (e != null) l += Accion(BAJA, "Descargar", if (e.episode > 0) "episodio ${e.episode}" else "")
+            if (e != null) l += Accion(BAJA, "Descargar", if (e.episode <= 0) "" else if (esCine) "parte ${e.episode}" else "episodio ${e.episode}")
             if (avances.isNotEmpty()) l += Accion(AVANCE, "Tráiler")
         }
         l += Accion(MAS, "Más opciones")
@@ -550,6 +561,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
 
     private fun capitulo(e: ResultEpisode): String {
         val s = e.season
+        if (esCine) return "parte ${e.episode}"
         return if (s != null && s > 0) "temporada $s, episodio ${e.episode}" else "episodio ${e.episode}"
     }
 
@@ -570,8 +582,13 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         )
         if (pagina?.comingSoon == true) return Panel("Dónde verla", emptyList(), sitios, aviso = "Todavía no ha salido.")
         val e = estado.deEpisodio
-        if (peli != null || e != null) return dondeVer(if (peli == null && e != null) "Dónde ver el episodio ${e.episode}" else "Dónde verla")
-        if (episodios.isNotEmpty()) return Panel(tituloTemporada(), episodios.map { Episodios.renglon(it) }, Panel.Clase.EPISODIOS)
+        if (peli != null || e != null) return dondeVer(
+            if (peli != null || e == null) "Dónde verla" else if (esCine) "Dónde ver la parte ${e.episode}" else "Dónde ver el episodio ${e.episode}"
+        )
+        if (episodios.isNotEmpty()) return Panel(
+            if (esCine) "Partes" else tituloTemporada(),
+            episodios.map { Episodios.renglon(it, if (esCine) "Parte" else "Episodio") }, Panel.Clase.EPISODIOS
+        )
         val sin = texto(pagina?.noEpisodesFoundText)
         return Panel(
             if (esSerie()) "Episodios" else "Dónde verla", emptyList(), sitios,
@@ -717,8 +734,11 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         val a = activity ?: return
         val t = modelo.seasonSelections.value.orEmpty()
         val aqui = modelo.selectedSeasonIndex.value ?: 0
-        Hoja(a, "Elegir temporada", t.mapIndexed { i, (n, s) ->
-            Hoja.Opcion(n?.let { texto(it) }?.takeIf { it.isNotEmpty() } ?: "Temporada $s", marcada = i == aqui) {
+        val cine = esCine
+        Hoja(a, if (cine) "Ver otra parte" else "Elegir temporada", t.mapIndexed { i, (n, s) ->
+            Hoja.Opcion(
+                n?.let { texto(it) }?.takeIf { it.isNotEmpty() && !cine } ?: if (cine) "Parte ${i + 1}" else "Temporada $s", marcada = i == aqui
+            ) {
                 aLaLista()
                 modelo.changeSeason(s)
                 vista?.postDelayed({ vista?.lado(true) }, 120L)
@@ -785,7 +805,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         }
         l += Hoja.Opcion("Cómo vas", estadoEnPalabras()) { estados() }
         (peli ?: estado.deEpisodio ?: porVer())?.let { e ->
-            l += Hoja.Opcion("Descargas y reproducción", if (peli == null && e.episode > 0) "episodio ${e.episode}" else "") {
+            l += Hoja.Opcion("Descargas y reproducción", if (peli != null || e.episode <= 0) "" else if (esCine) "parte ${e.episode}" else "episodio ${e.episode}") {
                 modelo.handleAction(EpisodeClickEvent(ACTION_SHOW_OPTIONS, e))
             }
         }

@@ -191,7 +191,8 @@ android {
             // entrega 11 (diseño de pantalla completa, Explorar con todo el catálogo, Buscar nuevo y letra más grande) = 30000012.
             // entrega 12 (reproductor y ajustes con el mismo diseño, espera y sigue sola si se cae el internet, y Explorar con lo que no tiene fecha) = 30000014.
             // entrega 13 (el idioma de cada servidor se reconoce cuando el sitio lo escribe LAT, ESP o SUB) = 30000015.
-            versionCode = 30000015
+            // entrega 14 (cada título dice qué es: serie, programa, documental…; Inicio abre con lo nuevo y «Lo nuevo» dice desde cuándo) = 30000016.
+            versionCode = 30000016
         }
     }
 

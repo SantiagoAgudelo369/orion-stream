@@ -27,6 +27,9 @@ internal class Tarjeta(
     /** Ya se buscó en la guía, se haya encontrado o no. */
     @Volatile var buscada = obra != null
 
+    /** Lo que dice debajo de la carátula: qué es, o desde cuándo se puede ver. null = falta decidirlo. */
+    @Volatile var pie: String? = null
+
     val retoma: DataStoreHelper.ResumeWatchingResult? get() = carta as? DataStoreHelper.ResumeWatchingResult
 
     /** Imagen de la carátula. Se decide una vez para que no cambie a la vista. */
@@ -56,6 +59,7 @@ internal class Fila(
         SEGUIR(338f, 396f, 4, 372f, 209f),
         TOP(450f, 224f, 7, 200f, 300f),
         AFICHES(406f, 224f, 7, 200f, 300f),
+        CON_PIE(450f, 224f, 7, 200f, 300f),
     }
 }
 
@@ -75,6 +79,8 @@ internal class FilasView(c: Context) : Lienzo(c) {
     private val letraFila = Marca.pluma(c, 600, 38f)
     private val letraNota = Marca.pluma(c, 400, 31f, Marca.TENUE)
     private val letraCaja = Marca.pluma(c, 500, 30f, Marca.DATO)
+    private val letraPie = Marca.pluma(c, 500, 30f, Marca.DATO)
+    private val pies = HashMap<String, String>()
     private val tintaFoto = Paint(Paint.FILTER_BITMAP_FLAG)
     private val tintaCaja = Marca.relleno(Marca.CAJA)
     private val caja = RectF()
@@ -204,7 +210,20 @@ internal class FilasView(c: Context) : Lienzo(c) {
         if (seguir) Marca.avance(l, cx, top + c.altoFoto + 28f, c.ancho, t.avance())
         else if (t.puesto > 0) {
             val w = Marca.anchoNumero(t.puesto, 36f, 3.8f)
-            Marca.numero(l, t.puesto, cx + (c.ancho - w) / 2f, top + c.altoFoto + 18f, 36f, 3.8f)
+            val pie = t.pie.orEmpty()
+            val dice = if (pie.isEmpty()) 0f else letraPie.measureText(pie) + 16f
+            val x0 = cx + (c.ancho - w - dice) / 2f
+            Marca.numero(l, t.puesto, x0, top + c.altoFoto + 18f, 36f, 3.8f)
+            if (dice > 0f) {
+                letraPie.color = Marca.TENUE
+                letraPie.alpha = (255 * luz).toInt()
+                l.drawText(pie, x0 + w + 16f, top + c.altoFoto + 16f + Marca.base(40f, 30f), letraPie)
+            }
+        } else t.pie?.takeIf { it.isNotEmpty() }?.let { pie ->
+            letraPie.color = if (reciente(pie)) Marca.TINTA else Marca.TENUE
+            letraPie.alpha = (255 * luz).toInt()
+            val s = pies.getOrPut(pie) { Marca.unRenglon(pie, letraPie, c.paso - 8f) }
+            l.drawText(s, cx + 2f, top + c.altoFoto + 16f + Marca.base(40f, 30f), letraPie)
         }
         return b != null && parte < 1f
     }
@@ -220,5 +239,8 @@ internal class FilasView(c: Context) : Lienzo(c) {
     companion object {
         const val MARGEN = 22f
         private const val SUAVE = 55f
+
+        /** Lo de esta semana va en blanco. */
+        fun reciente(pie: String) = pie.startsWith("H") || pie.startsWith("Ayer") || pie.endsWith("hoy") || pie.endsWith("ayer")
     }
 }

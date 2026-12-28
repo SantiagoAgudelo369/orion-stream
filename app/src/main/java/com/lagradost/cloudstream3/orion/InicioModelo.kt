@@ -49,10 +49,14 @@ internal class InicioModelo : ViewModel() {
                         publicas = l.map { lista ->
                             Fila(
                                 lista.clave, lista.titulo, lista.nota,
-                                if (lista.puestos) Fila.Clase.TOP else Fila.Clase.AFICHES,
+                                if (lista.puestos) Fila.Clase.TOP else Fila.Clase.CON_PIE,
                                 lista.obras.mapIndexed { i, o ->
-                                    tarjeta("${lista.clave}:${if (lista.puestos) i + 1 else 0}:${o.clave}") {
-                                        Tarjeta(it, o.titulo, Guia.sabida(o), puesto = if (lista.puestos) i + 1 else 0)
+                                    val puesto = if (lista.puestos) i + 1 else 0
+                                    val s = Guia.sabida(o)
+                                    tarjeta("${lista.clave}:$puesto:${o.clave}") { Tarjeta(it, o.titulo, s, puesto = puesto) }.also {
+                                        // La carátula es la misma, pero pudo salir otro episodio desde la última vez.
+                                        if (s.completa || it.obra?.completa != true) it.obra = s
+                                        it.pie = Guia.pie(lista.clave, s)
                                     }
                                 }
                             )
@@ -88,7 +92,14 @@ internal class InicioModelo : ViewModel() {
                 mia = withContext(Dispatchers.IO) { miLista() }.map { r -> deSitio(r) }
                 arma()
                 // Las de «Seguir viendo» se resuelven de una: son las que se ven al abrir.
-                vistas.take(8).forEach { t -> launch { if (resuelve(t)) aviso?.invoke(t) } }
+                vistas.take(8).forEach { t ->
+                    launch {
+                        if (resuelve(t)) {
+                            aviso?.invoke(t)
+                            if (vistas === seguir && vistas.distinctBy(::cual).size != van) arma()
+                        }
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -111,7 +122,13 @@ internal class InicioModelo : ViewModel() {
             .distinctBy { it.apiName + it.url }
     }
 
-    /** Las filas de los sitios instalados, después de las públicas. */
+    private var van = 0
+    private fun cual(t: Tarjeta) = t.obra?.takeIf { !it.soloNombre }?.clave ?: t.clave
+
+    /** La misma película empezada en dos sitios sale una sola vez en «Seguir viendo»; al quitarla se van todas. */
+    fun iguales(t: Tarjeta): List<Tarjeta> = seguir.orEmpty().filter { cual(it) == cual(t) }
+
+    /** Las filas de los sitios instalados: solo si la guía no ha contestado nunca. Lo suyo está en «Lo nuevo» y en Explorar. */
     fun deSitios(pagina: Map<String, HomeViewModel.ExpandableHomepageList>) {
         sitios = pagina.mapNotNull { (nombre, l) ->
             val cartas = l.list.list.filter { it.type != TvType.Live && it.type != TvType.NSFW }
@@ -132,12 +149,23 @@ internal class InicioModelo : ViewModel() {
     private fun arma() {
         val s = seguir ?: return
         val l = ArrayList<Fila>()
-        if (s.isNotEmpty()) l += Fila("seguir", "Seguir viendo", "", Fila.Clase.SEGUIR, s)
-        l += publicas.take(3)
-        if (mia.isNotEmpty()) l += Fila("mia", "Mi lista", "", Fila.Clase.AFICHES, mia)
-        l += publicas.drop(3)
-        l += sitios
+        val unas = s.distinctBy(::cual)
+        van = unas.size
+        if (s.isNotEmpty()) l += Fila("seguir", "Seguir viendo", "", Fila.Clase.SEGUIR, unas)
+        // «Hoy» y «ayer» cambian aunque la lista sea la misma.
+        for (f in publicas) f.tarjetas.forEach(::ponPie)
+        // Lo nuevo primero, después lo más visto, y al final los géneros.
+        val arriba = publicas.takeWhile { it.clave.startsWith("nuevo") || it.clave.startsWith("netflix") }
+        l += arriba
+        if (mia.isNotEmpty()) l += Fila("mia", "Mi lista", "", Fila.Clase.CON_PIE, mia.onEach(::ponPie))
+        l += publicas.drop(arriba.size)
+        if (publicas.isEmpty() || (tocado && sitios.any { it.clave == fila })) l += sitios
         _filas.value = l
+    }
+
+    private fun ponPie(t: Tarjeta) {
+        val lista = t.clave.substringBefore(':')
+        t.pie = if (lista == "p") Renglones.clase(t, true) else t.obra?.let { Guia.pie(lista, it) }
     }
 
     // ── Datos de cada título ───────────────────────────────────────────────────────────────────
@@ -146,7 +174,7 @@ internal class InicioModelo : ViewModel() {
     private var calor: Job? = null
     private var quietoDesde = 0L
 
-    private fun lista(o: Obra?) = o != null && (o.soloNombre || (o.completa && (o.foto2 != null || o.fondos.isEmpty())))
+    private fun lista(o: Obra?) = o != null && (o.soloNombre || (Guia.vigente(o) && (o.foto2 != null || o.fondos.isEmpty())))
 
     /** true si cambió algo que se ve. */
     suspend fun resuelve(t: Tarjeta): Boolean {
@@ -158,11 +186,15 @@ internal class InicioModelo : ViewModel() {
             if (t.buscada) return false
             o = Guia.identifica(carta)
             t.buscada = o != null || Guia.sinFicha(carta)
-            if (o == null) return t.buscada
+            if (o == null) {
+                if (t.buscada) ponPie(t)
+                return t.buscada
+            }
             t.obra = o
         }
         val n = Guia.conFoto(c, o)
         t.obra = n
+        ponPie(t)
         return true
     }
 

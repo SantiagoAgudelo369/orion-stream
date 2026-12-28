@@ -68,6 +68,7 @@ internal class BuscarView(c: Context) : Escenario(c) {
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(mirar)
         Fotos.calla(oreja)
         Fotos.suelta(this)
         super.onDetachedFromWindow()
@@ -282,9 +283,17 @@ internal class BuscarView(c: Context) : Escenario(c) {
         lienzo.invalidate()
     }
 
+    private val mirar = Runnable {
+        val m = modelo ?: return@Runnable
+        val r = if (zona == Zona.RESULTADOS) m.foco / ANCHAS else 0
+        m.confirma(m.tarjetas.subList(min(r * ANCHAS, m.tarjetas.size), min((r + 2) * ANCHAS, m.tarjetas.size)).toList())
+    }
+
     private fun pideFotos() {
         val m = modelo ?: return
         if (!isAttachedToWindow) return
+        removeCallbacks(mirar)
+        postDelayed(mirar, 900L)
         val l = ArrayList<Fotos.Encargo>(30)
         val r = if (zona == Zona.RESULTADOS) m.foco / ANCHAS else 0
         for (d in intArrayOf(0, 1, -1, 2, 3)) {
@@ -306,6 +315,7 @@ internal class BuscarView(c: Context) : Escenario(c) {
         private val letraFoco = Marca.pluma(c, 600, 45f)
         private val letraDato = Marca.pluma(c, 400, 35f, Marca.DATO)
         private val letraNombre = Marca.pluma(c, 500, 31f)
+        private val letraClase = Marca.pluma(c, 400, 30f, Marca.TENUE)
         private val barra = Marca.relleno(Marca.TINTA)
         private val negro = Marca.relleno(Marca.NEGRO)
         private val caja = RectF()
@@ -443,11 +453,12 @@ internal class BuscarView(c: Context) : Escenario(c) {
                     val x = X_RES + (i - a) * PASO_X
                     if (rejilla.pinta(l, t, x, yy, aqui && i == m.foco, ahora)) sigue = true
                     letraNombre.color = if (aqui && i == m.foco) Marca.TINTA else Marca.SUAVE
-                    nombres.getOrPut(t.clave) {
-                        val o = t.obra
-                        val anio = (o?.anio ?: Frases.limpia(t.carta?.name.orEmpty()).second)?.let { " ($it)" }.orEmpty()
-                        Marca.renglones((o?.titulo ?: t.nombre) + anio, letraNombre, ANCHO_CARTEL, 2)
-                    }.forEachIndexed { j, s -> l.drawText(s, x, yy + ALTO_CARTEL + 14f + j * 37f + Marca.base(37f, 31f), letraNombre) }
+                    val n = nombres.getOrPut(t.clave) { Marca.renglones(t.obra?.titulo ?: t.nombre, letraNombre, ANCHO_CARTEL, 2) }
+                    n.forEachIndexed { j, s -> l.drawText(s, x, yy + ALTO_CARTEL + 14f + j * 37f + Marca.base(37f, 31f), letraNombre) }
+                    // Tres que se llaman igual pueden ser una serie y dos películas: cada una dice qué es y de qué año.
+                    val pie = t.pie ?: listOf(Renglones.clase(t, true), Renglones.anio(t)).filter { it.isNotEmpty() }
+                        .joinToString(", ").replaceFirstChar { it.uppercase() }.also { t.pie = it }
+                    l.drawText(pie, x, yy + ALTO_CARTEL + 14f + n.size * 37f + Marca.base(37f, 30f), letraClase)
                 }
                 r++
             }
@@ -470,7 +481,7 @@ internal class BuscarView(c: Context) : Escenario(c) {
         const val ANCHO_CARTEL = 250f
         const val ALTO_CARTEL = 375f
         const val PASO_X = 278f
-        const val PASO_Y = 490f
+        const val PASO_Y = 526f
         const val ANCHO_TEXTO = 520f
         const val VOZ = "Buscar con la voz"
     }

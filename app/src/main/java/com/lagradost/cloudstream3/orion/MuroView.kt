@@ -15,7 +15,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Explorar, Lo último y Mi lista: una pared de carátulas que no se acaba, con las pestañas arriba.
+ * Explorar, Lo nuevo y Mi lista: una pared de carátulas que no se acaba, con las pestañas arriba.
  *
  * Al bajar, las pestañas se van y queda el renglón que dice cuál es la carátula escogida. Los títulos
  * nuevos solo entran por el final, así que lo que se está mirando nunca se mueve.
@@ -33,6 +33,9 @@ internal class MuroView(c: Context) : Escenario(c) {
         fun mas()
         fun reintenta()
         fun zona(z: Zona)
+
+        /** Las carátulas que están a la vista, cuando ya nadie está moviendo el foco. */
+        fun miran(l: List<Tarjeta>)
     }
 
     enum class Zona { PESTANAS, SUBS, MURO }
@@ -79,6 +82,7 @@ internal class MuroView(c: Context) : Escenario(c) {
 
     override fun onDetachedFromWindow() {
         removeCallbacks(asentar)
+        removeCallbacks(mirar)
         Fotos.calla(oreja)
         Fotos.suelta(this)
         super.onDetachedFromWindow()
@@ -282,8 +286,23 @@ internal class MuroView(c: Context) : Escenario(c) {
         pared.invalidate()
     }
 
+    private val mirar = Runnable {
+        if (cat.pie != null) {
+            val r = if (zona == Zona.MURO) cat.foco / COLS else 0
+            manos?.miran(cat.tarjetas.subList(min(r * COLS, cat.tarjetas.size), min((r + 2) * COLS, cat.tarjetas.size)).toList())
+        }
+    }
+
+    /** Se supo qué es alguna de las que se ven. */
+    fun supo() {
+        nombra()
+        pared.invalidate()
+    }
+
     private fun pideFotos() {
         if (!isAttachedToWindow) return
+        removeCallbacks(mirar)
+        postDelayed(mirar, 900L)
         val l = ArrayList<Fotos.Encargo>(56)
         val r = if (zona == Zona.MURO) cat.foco / COLS else 0
         for (d in intArrayOf(0, 1, -1, 2, 3, 4, -2)) {
@@ -303,6 +322,8 @@ internal class MuroView(c: Context) : Escenario(c) {
         private val letraDato = Marca.pluma(c, 400, 35f, Marca.DATO)
         private val letraCuenta = Marca.pluma(c, 400, 33f, Marca.SUAVE)
         private val letraAviso = Marca.pluma(c, 600, 58f)
+        private val letraPie = Marca.pluma(c, 500, 30f)
+        private val pies = HashMap<String, String>()
         private val barra = Marca.relleno(Marca.TINTA)
         private val negro = Marca.relleno(Marca.NEGRO)
         private val linea = Marca.trazo(2f, Marca.LINEA)
@@ -318,7 +339,7 @@ internal class MuroView(c: Context) : Escenario(c) {
         private val conSubs get() = cab.subs.isNotEmpty()
         private val yRenglon get() = if (conSubs) 198f else if (cab.nota.isNotEmpty()) 182f else 134f
         private val tope get() = yRenglon + ALTO_RENGLON
-        private val paso get() = if (cat.puestos) H + 82f else H + 28f
+        private val paso get() = if (cat.puestos || cat.pie != null) H + 82f else H + 28f
 
         fun acomoda(otro: Boolean) {
             if (otro) y = metaY()
@@ -421,9 +442,19 @@ internal class MuroView(c: Context) : Escenario(c) {
                         continue
                     }
                     if (rejilla.pinta(l, t, x, yy, conFoco && i == cat.foco, ahora)) sigue = true
+                    val pie = t.pie ?: cat.pie?.invoke(t).orEmpty().also { t.pie = it }
                     if (cat.puestos && t.puesto > 0) {
                         val w = Marca.anchoNumero(t.puesto, 36f, 3.8f)
-                        Marca.numero(l, t.puesto, x + (W - w) / 2f, yy + H + 19f, 36f, 3.8f)
+                        val dice = if (pie.isEmpty()) 0f else letraPie.measureText(pie) + 16f
+                        val x0 = x + (W - w - dice) / 2f
+                        Marca.numero(l, t.puesto, x0, yy + H + 19f, 36f, 3.8f)
+                        letraPie.color = Marca.TENUE
+                        if (dice > 0f) l.drawText(pie, x0 + w + 16f, yy + H + 17f + Marca.base(40f, 30f), letraPie)
+                    } else if (pie.isNotEmpty()) {
+                        letraPie.color = if (FilasView.reciente(pie)) Marca.TINTA else Marca.TENUE
+                        if (pies.size > 300) pies.clear()
+                        val s = pies.getOrPut(pie) { Marca.unRenglon(pie, letraPie, PASO - 10f) }
+                        l.drawText(s, x + 2f, yy + H + 17f + Marca.base(40f, 30f), letraPie)
                     }
                 }
                 r++

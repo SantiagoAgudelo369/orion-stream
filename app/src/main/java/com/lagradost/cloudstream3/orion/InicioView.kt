@@ -253,7 +253,7 @@ internal class InicioView @JvmOverloads constructor(c: Context, a: AttributeSet?
 
     private fun contenido(t: Tarjeta): Contenido {
         val o = t.obra
-        val primero = t.retoma?.let { r -> listOfNotNull(quedan(r), if (o != null && !o.serie) null else capitulo(r)) }.orEmpty()
+        val primero = t.retoma?.let { r -> listOfNotNull(quedan(r), capitulo(r, o)) }.orEmpty()
         val logo = when {
             o == null -> if (t.buscada) null else ESPERA
             o.soloNombre -> null
@@ -272,9 +272,12 @@ internal class InicioView @JvmOverloads constructor(c: Context, a: AttributeSet?
         return if (m <= 0) null else "Quedan " + Frases.duracion(m)
     }
 
-    private fun capitulo(r: DataStoreHelper.ResumeWatchingResult): String? {
+    private fun capitulo(r: DataStoreHelper.ResumeWatchingResult, o: Obra?): String? {
         val e = r.episode ?: return null
         val s = r.season
+        if (o != null && !o.soloNombre && !o.serie) return null
+        // Hay sitios que guardan una película como «temporada 1, episodio 1»: sin saber qué es, no se dice.
+        if ((o == null || o.soloNombre) && (s ?: 1) <= 1 && e <= 1) return null
         return if (s != null && s > 0) "Temporada $s, episodio $e" else if (e > 0) "Episodio $e" else null
     }
 

@@ -25,7 +25,7 @@ internal class MenuOrion @JvmOverloads constructor(c: Context, a: AttributeSet? 
         INICIO(R.id.navigation_home, "Inicio", Marca.Icono.INICIO),
         BUSCAR(R.id.navigation_search, "Buscar", Marca.Icono.BUSCAR),
         EXPLORAR(R.id.orbit_explore, "Explorar", Marca.Icono.EXPLORAR),
-        ULTIMO(R.id.orbit_charts, "Lo último", Marca.Icono.ULTIMO),
+        ULTIMO(R.id.orbit_charts, "Lo nuevo", Marca.Icono.ULTIMO),
         LISTA(R.id.navigation_library, "Mi lista", Marca.Icono.LISTA),
         DESCARGAS(R.id.navigation_downloads, "Descargas", Marca.Icono.DESCARGAS),
         AJUSTES(R.id.navigation_settings, "Ajustes", Marca.Icono.AJUSTES),

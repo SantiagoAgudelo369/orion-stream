@@ -113,6 +113,14 @@ internal class BuscarModelo : ViewModel() {
         }
     }
 
+    private var dudas: Job? = null
+
+    /** Con la pantalla quieta se confirma qué es lo que trajo cada sitio: película, serie o programa. */
+    fun confirma(l: List<Tarjeta>) {
+        dudas?.cancel()
+        dudas = viewModelScope.launch { Guia.confirma(l) { alCambiar?.invoke() } }
+    }
+
     /** Se recuerda lo que sirvió: cuando se abre un resultado. */
     fun recuerda() {
         val q = texto.trim()

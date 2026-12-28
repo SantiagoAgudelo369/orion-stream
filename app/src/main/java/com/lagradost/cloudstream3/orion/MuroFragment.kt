@@ -50,8 +50,12 @@ abstract class MuroFragment(private val pantalla: String) : Fragment() {
         if (pantalla == "ultimo") viewLifecycleOwner.lifecycleScope.launch {
             Guia.abre(requireContext())
             launch { Guia.renueva() }
-            // Las del Top 10 entran apenas llegan, sin quitarle el foco a la pestaña en que se está.
-            Guia.listas.collect { if (modelo.ultimo().map { it.clave } != pestanas.map { it.clave }) arma() }
+            // Las listas entran apenas llegan. A quien ya está entre las carátulas no se le cambia la pestaña.
+            Guia.listas.collect {
+                if (modelo.ultimo().map { it.clave } == pestanas.map { it.clave }) return@collect
+                if (lugar.enMuro) pestanas.getOrNull(i)?.let { lugar.pestana = it.clave }
+                arma()
+            }
         }
         // Al volver el internet sigue donde iba, sin que nadie tenga que oprimir nada.
         Internet.mira(requireContext())
@@ -134,6 +138,8 @@ abstract class MuroFragment(private val pantalla: String) : Fragment() {
         }
 
         override fun reintenta() = mas()
+
+        override fun miran(l: List<Tarjeta>) = modelo.confirma(l) { vista?.supo() }
 
         override fun zona(z: MuroView.Zona) {
             lugar.enMuro = z == MuroView.Zona.MURO

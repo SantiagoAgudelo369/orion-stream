@@ -73,13 +73,11 @@ internal class Rejilla(private val c: Context, val ancho: Float, val alto: Float
 internal object Renglones {
     private val hoy get() = Frases.dia()
 
-    private fun clase(t: Tarjeta): String {
+    /** Qué es. Lo que dice un sitio solo se repite cuando ya se buscó en la guía y no está. */
+    fun clase(t: Tarjeta, seguro: Boolean = false): String {
         val o = t.obra
-        if (o != null) return when {
-            o.idioma == "ja" && "animación" in o.generos -> "Anime"
-            o.serie -> "Serie"
-            else -> "Película"
-        }
+        if (o != null) return o.clase
+        if (seguro && !t.buscada) return ""
         return when (com.lagradost.cloudstream3.ui.result.workTypeClass(t.carta?.type)) {
             "movie" -> "Película"
             "tv" -> "Serie"
@@ -87,6 +85,20 @@ internal object Renglones {
             "cartoon" -> "Animación"
             "documentary" -> "Documental"
             else -> ""
+        }
+    }
+
+    fun anio(t: Tarjeta): String = (t.obra?.anio ?: t.carta?.let { com.lagradost.cloudstream3.ui.result.yearOfSearchResponse(it) }
+        ?: Frases.limpia(t.carta?.name.orEmpty()).second)?.takeIf { it in 1870..2100 }?.toString().orEmpty()
+
+    /** Debajo de una carátula en una pestaña de una sola clase: el año, o lo que tenga de distinto. */
+    fun pie(t: Tarjeta, esperada: String): String {
+        val o = t.obra ?: return anio(t)
+        val dia = hoy
+        return when {
+            o.clase != esperada -> o.clase
+            o.fecha > dia -> if ((Frases.diasEntre(dia, o.fecha) ?: 999) < 300) "Sale " + Frases.corta(o.fecha, dia) else "Sale en ${o.anio}"
+            else -> o.anio?.toString().orEmpty()
         }
     }
 
@@ -108,7 +120,7 @@ internal object Renglones {
         )
         return listOfNotNull(
             c, estreno(o) ?: o.anio?.toString(),
-            Frases.junta(if (c == "Anime") o.generos - "animación" else o.generos).takeIf { it.isNotEmpty() },
+            Frases.junta(o.temas).takeIf { it.isNotEmpty() },
             if (o.votos > 4 && o.nota > 0) "Nota " + Frases.nota(o.nota) else null
         )
     }

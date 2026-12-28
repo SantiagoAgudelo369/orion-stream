@@ -53,7 +53,7 @@ internal object Dias {
 }
 
 /** Todas a la vez. La que falle queda en null y no se lleva por delante lo que las otras ya trajeron. */
-private suspend fun <A, B : Any> cadaUna(l: List<A>, lee: suspend (A) -> B): Pair<List<B?>, Exception?> = coroutineScope {
+internal suspend fun <A, B : Any> cadaUna(l: List<A>, lee: suspend (A) -> B): Pair<List<B?>, Exception?> = coroutineScope {
     var error: Exception? = null
     l.map { a ->
         async {
@@ -176,6 +176,10 @@ internal class SinFecha(
     private val cola = ArrayDeque<Pedazo>().apply { add(Pedazo(filtros, 0)) }
     override val fin: Boolean get() = cola.isEmpty()
 
+    /** Un filtro repetido se pierde: el del pedazo reemplaza al que ya venía. */
+    private fun List<Pair<String, String>>.con(otros: List<Pair<String, String>>) =
+        filter { a -> otros.none { it.first == a.first } } + otros
+
     private suspend fun lee(p: Pedazo): Leido = coroutineScope {
         val f = p.f + ("sort_by" to (p.orden ?: "$campo.desc"))
         var hoja: Guia.Hojeada? = null
@@ -191,7 +195,7 @@ internal class SinFecha(
             hoja = todas.await()
             val van = conFecha.await().paginas
             if (hoja.paginas > Corriente.TOPE) return@coroutineScope Leido(
-                emptyList(), if (p.nivel < cortes.size) cortes[p.nivel].map { Pedazo(p.f + it, p.nivel + 1) } else masCortes(p, van)
+                emptyList(), if (p.nivel < cortes.size) cortes[p.nivel].map { Pedazo(p.f.con(it), p.nivel + 1) } else masCortes(p, van)
             )
             p.paginas = hoja.paginas
             p.pagina = maxOf(1, van)
@@ -401,10 +405,17 @@ internal class Union {
         if (!claves.add(o.clave)) return null
         val nombres = listOf(o.titulo, o.original).map(::k).filter { it.isNotEmpty() }.distinct()
         for (n in nombres) for (p in porNombre[n].orEmpty()) {
-            if (p.t.obra != null) continue
+            val suya = p.t.obra
+            if (suya != null) {
+                // La carátula de un sitio que se confirmó con la pantalla quieta: ya es esta misma.
+                if (suya.clave != o.clave) continue
+                porObra[o.clave] = p
+                return null
+            }
             when (misma(p, o.tipo, o.anio)) {
                 true -> {
                     p.t.obra = o
+                    p.t.pie = null
                     porObra[o.clave] = p
                     registra(p, nombres - n)
                     return null
@@ -477,6 +488,8 @@ internal class Catalogo(
     /** false = tal como lo entrega el sitio, sin juntar con la guía. */
     private val une: Boolean = true,
     private val sirve: (SearchResponse) -> Boolean = { true },
+    /** Lo que va debajo de cada carátula; null = nada, porque la pestaña ya lo dice. */
+    val pie: ((Tarjeta) -> String)? = null,
 ) {
     companion object {
         const val VACIO = "Aquí todavía no hay nada."
@@ -489,7 +502,8 @@ internal class Catalogo(
     var fallo = false
         private set
 
-    private val union = Union()
+    // Las que ya vienen puestas no se repiten cuando siga la guía.
+    private val union = Union().apply { fijas.forEach { t -> t.obra?.let { agrega(it) } } }
     private var guia: Job? = null
     private var rastro: Job? = null
     private var leidas = 0

@@ -170,13 +170,20 @@ internal class DatosView(c: Context) : Lienzo(c) {
         fun meta(o: Obra?, primero: List<String> = emptyList(), conServicio: Boolean = true): List<String> {
             val s = ArrayList<String>(primero)
             if (o == null) return s
+            val nuevo = if (primero.isEmpty() && !o.soloNombre) o.novedad() else null
             if (primero.isEmpty()) {
+                s += o.clase
+                nuevo?.let { s += it }
                 if (o.minutos > 0) s += Frases.duracion(o.minutos)
+                else if (o.temporadas == 1 && o.episodios > 1) s += "${o.episodios} episodios"
                 else if (o.temporadas > 0) s += Frases.temporadas(o.temporadas)
             }
-            o.anio?.let { s += it.toString() }
-            Frases.junta(o.generos).takeIf { it.isNotEmpty() }?.let { s += it }
-            if (o.votos > 4 && o.nota > 0) s += "Nota " + Frases.nota(o.nota)
+            if (nuevo == null) o.anio?.let { s += it.toString() }
+            val nota = if (o.votos > 4 && o.nota > 0) "Nota " + Frases.nota(o.nota) else null
+            // En lo nuevo pesa más si es buena que el género.
+            if (nuevo != null) nota?.let { s += it }
+            Frases.junta(o.temas).takeIf { it.isNotEmpty() }?.let { s += it }
+            if (nuevo == null) nota?.let { s += it }
             if (conServicio && primero.isEmpty()) o.servicio?.let { s += it }
             return s
         }

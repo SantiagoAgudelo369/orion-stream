@@ -52,7 +52,7 @@ internal object InicioTv {
                     if (carta != null) Abrir.carta(vista, carta, t.obra, SEARCH_ACTION_LOAD) else Abrir.tarjeta(a, vista, t)
                 }
                 if (r != null) l += Hoja.Opcion("Quitar de Seguir viendo") {
-                    DataStoreHelper.removeLastWatched(r.parentId)
+                    modelo.iguales(t).forEach { DataStoreHelper.removeLastWatched(it.retoma?.parentId) }
                     modelo.guardado()
                     home.reloadStored()
                 }

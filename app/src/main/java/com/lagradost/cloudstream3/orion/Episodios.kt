@@ -37,7 +37,7 @@ internal object Episodios {
     fun nombre(e: ResultEpisode): String? = listOf(e.name, capitulo(e)?.nombre)
         .firstNotNullOfOrNull { n -> n?.trim()?.takeIf { it.isNotEmpty() && !SUELTO.matches(Frases.normal(it)) } }
 
-    fun renglon(e: ResultEpisode): Renglon {
+    fun renglon(e: ResultEpisode, palabra: String = "Episodio"): Renglon {
         val de = capitulo(e)
         val visto = e.videoWatchState == VideoWatchState.Watched || (e.duration > 0 && e.getWatchProgress() >= .95f)
         val avance = if (visto || e.duration <= 0) 0f else e.position.toFloat() / e.duration
@@ -49,7 +49,7 @@ internal object Episodios {
             else -> ""
         }
         return Renglon(
-            "e:${e.id}", if (e.episode > 0) "${e.episode}" else "", nombre(e) ?: "Episodio ${e.episode}", dato,
+            "e:${e.id}", if (e.episode > 0) "${e.episode}" else "", nombre(e) ?: "$palabra ${e.episode}", dato,
             if (avance > .01f) avance else 0f, e.description?.html()?.toString()?.trim().orEmpty().ifEmpty { de?.resena.orEmpty() }
         )
     }
