@@ -50,25 +50,39 @@ fun optionKeyOf(option: FichaServerOption): String =
         audioSignature = audioSignatureOf(option.link),
     )
 
-/** Pistas de idioma que algunos proveedores ponen en el nombre del enlace (idioma "si consta"). */
-private val LANGUAGE_HINTS: List<Pair<String, String>> = listOf(
-    "castellano" to "Castellano",
-    "latino" to "Latino",
-    "español" to "Español",
-    "espanol" to "Español",
-    "subtitulad" to "Subtitulado",
-    "vose" to "VOSE",
-    "dual" to "Dual",
-    "english" to "Inglés",
-    "ingles" to "Inglés",
+/**
+ * Pistas de idioma que algunos proveedores ponen en el nombre del enlace (idioma "si consta"), en orden: «Sub Español»
+ * es una subtitulada. [whole] vale también pegado a otra palabra, como «LatinoHD». [short] solo como palabra suelta:
+ * «LAT [Voe]» dice latino; «Latitude» y «cuevana.lat» no dicen nada.
+ */
+private class LanguageClue(val label: String, whole: String, short: String? = null) {
+    private val pegado = Regex(whole)
+    private val suelto = Regex("""(?<![\p{L}.])(?:${listOfNotNull(whole, short).joinToString("|")})(?!\p{L})""")
+    fun isIn(text: String, loose: Boolean) = (loose && pegado.containsMatchIn(text)) || suelto.containsMatchIn(text)
+}
+
+private val LANGUAGE_CLUES = listOf(
+    LanguageClue("Castellano", "castellano", "cast?|es[-_]es"),
+    LanguageClue("Latino", "latino", "lat|mx|es[-_](?:mx|la|419)"),
+    LanguageClue("Subtitulado", "subtitulad[oa]s?", "subs?|vos"),
+    LanguageClue("VOSE", "vose"),
+    LanguageClue("Español", "español|espanol", "esp?"),
+    LanguageClue("Dual", "dual"),
+    LanguageClue("Inglés", "english|inglés|ingles", "eng|ing"),
 )
 
-/** Devuelve el idioma del enlace SI el proveedor lo nombra (no lo inventa); si no, null. */
-fun languageHint(link: ExtractorLink): String? {
-    val hay = (link.name + " " + link.source).lowercase()
-    for ((token, label) in LANGUAGE_HINTS) if (hay.contains(token)) return label
-    return null
+/** El idioma que dice un texto, o null. [loose]: también vale pegado a otra palabra. */
+internal fun languageOf(text: String, loose: Boolean): String? {
+    val t = text.lowercase()
+    return LANGUAGE_CLUES.firstOrNull { it.isIn(t, loose) }?.label
 }
+
+/**
+ * Devuelve el idioma del enlace SI el proveedor lo nombra (no lo inventa); si no, null.
+ * Primero el nombre del enlace: el de la fuente puede decir «latino» solo porque así se llama el sitio.
+ */
+fun languageHint(link: ExtractorLink): String? =
+    languageOf(link.name, loose = true) ?: languageOf(link.source, loose = false)
 
 /**
  * Etiqueta de una opción de servidor en la ficha (TV y móvil usan la MISMA, encargo §7): muestra en

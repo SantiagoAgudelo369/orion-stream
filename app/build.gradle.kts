@@ -190,7 +190,8 @@ android {
             // entrega 10 (sonido: las listas con el sonido aparte se abren enteras, y una fuente sin sonido se cambia sola) = 30000011.
             // entrega 11 (diseño de pantalla completa, Explorar con todo el catálogo, Buscar nuevo y letra más grande) = 30000012.
             // entrega 12 (reproductor y ajustes con el mismo diseño, espera y sigue sola si se cae el internet, y Explorar con lo que no tiene fecha) = 30000014.
-            versionCode = 30000014
+            // entrega 13 (el idioma de cada servidor se reconoce cuando el sitio lo escribe LAT, ESP o SUB) = 30000015.
+            versionCode = 30000015
         }
     }
 

@@ -26,17 +26,21 @@ internal object Sitios {
 
     private val corchetes = Regex("""[\[(][^\])]*[\])]""")
     private val idiomas = Regex(
-        """\b(latino|lat|castellano|cast|español|espanol|subtitulad[oa]|sub|vose|dual|english|ingles|inglés|esp|es|mx)\b""",
+        """\b(latino|lat|castellano|cast?|español|espanol|subtitulad[oa]s?|subs?|vose?|dual|english|ingles|inglés|eng|ing|esp|es|mx)\b""",
         RegexOption.IGNORE_CASE
     )
     private val calidades = Regex("""\b\d{3,4}p\b|\b(hd|fhd|uhd|4k|cam)\b""", RegexOption.IGNORE_CASE)
 
     /** Del nombre del enlace queda el servidor: se quita el sitio, el idioma y la calidad, que ya van en su columna. */
     fun servidor(o: FichaServerOption): String {
-        fun corta(t: String) = t.replace(corchetes, " ").replace(idiomas, " ").replace(calidades, " ")
-            .replace(o.origin, " ", ignoreCase = true)
-            .replace(Regex("""[|·:_/]+|\s-\s|\s-$|^-\s"""), " ").replace(Regex("""\s+"""), " ").trim(' ', '-', ',', '.')
-        val n = corta(o.link.name).ifBlank { corta(o.link.source) }.ifBlank { o.link.source }.ifBlank { "servidor" }
+        fun corta(t: String, adentro: Boolean = false) =
+            (if (adentro) t.replace(Regex("""[\[\]()]"""), " ") else t.replace(corchetes, " "))
+                .replace(o.origin, " ", ignoreCase = true).replace(Regex("""[|·:_/]+"""), " ")
+                .replace(idiomas, " ").replace(calidades, " ").replace(Regex("""\s-\s|\s-$|^-\s"""), " ")
+                .replace(Regex("""\s+"""), " ").trim(' ', '-', ',', '.')
+        // «LAT [Voe]»: fuera del corchete solo está el idioma, y el servidor va adentro.
+        val n = corta(o.link.name).ifBlank { corta(o.link.source) }.ifBlank { corta(o.link.name, true) }
+            .ifBlank { o.link.source }.ifBlank { "servidor" }
         return n.split(' ').distinctBy { it.lowercase() }.joinToString(" ").replaceFirstChar { it.uppercase() }.take(34)
     }
 }
