@@ -116,7 +116,7 @@ internal class InicioModelo : ViewModel() {
         sitios = pagina.mapNotNull { (nombre, l) ->
             val cartas = l.list.list.filter { it.type != TvType.Live && it.type != TvType.NSFW }
             if (cartas.isEmpty()) null
-            else Fila("p:$nombre", nombre, "", Fila.Clase.AFICHES, cartas.map { deSitio(it) }, deSitios = nombre)
+            else Fila("p:$nombre", nombre, "", Fila.Clase.AFICHES, cartas.map { deSitio(it) }, deSitios = nombre, hayMas = l.hasNext)
         }
         arma()
     }

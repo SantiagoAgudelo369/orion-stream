@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Un episodio en la lista que se abre encima de la película. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="46dp"
+    android:background="@drawable/orion_rep_opcion"
+    android:clickable="true"
+    android:defaultFocusHighlightEnabled="false"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="13dp"
+    android:paddingEnd="13dp"
+    android:tag="@string/tv_no_focus_tag"
+    tools:targetApi="o">
+
+    <TextView
+        android:id="@+id/orion_rep_ep_numero"
+        android:layout_width="40dp"
+        android:layout_height="wrap_content"
+        android:duplicateParentState="true"
+        android:fontFamily="@font/redhattext_600"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textColor="@color/orion_rep_letra_opcion"
+        android:textSize="19dp"
+        tools:text="1" />
+
+    <TextView
+        android:id="@+id/orion_rep_ep_nombre"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:duplicateParentState="true"
+        android:ellipsize="end"
+        android:fontFamily="@font/redhattext_500"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textColor="@color/orion_rep_letra_opcion"
+        android:textSize="19dp"
+        tools:text="Ceremonia" />
+
+    <TextView
+        android:id="@+id/orion_rep_ep_dato"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:duplicateParentState="true"
+        android:fontFamily="@font/redhattext_400"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:textColor="@color/orion_rep_letra_opcion"
+        android:textSize="16.5dp"
+        tools:text="43 min" />
+</LinearLayout>

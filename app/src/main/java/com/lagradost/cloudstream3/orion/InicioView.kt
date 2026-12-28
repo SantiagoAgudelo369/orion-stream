@@ -38,11 +38,13 @@ internal class InicioView @JvmOverloads constructor(c: Context, a: AttributeSet?
     private var tecla = 0L
     private var fondoAhora: String? = null
     private val oreja: (String) -> Unit = { llego(it) }
+    private val avisa: (Tarjeta) -> Unit = { cambio(it) }
 
     // ── Conexión ───────────────────────────────────────────────────────────────────────────────
     fun conecta(m: InicioModelo) {
         modelo = m
-        m.aviso = { t -> cambio(t) }
+        Internet.mira(context)
+        m.aviso = avisa
         m.calienta()
     }
 
@@ -52,9 +54,18 @@ internal class InicioView @JvmOverloads constructor(c: Context, a: AttributeSet?
         if (hay.isNotEmpty()) pideFotos()
     }
 
+    /** Mientras se estaba en otra aplicación, el equipo pudo botar las fotos. */
+    override fun onWindowVisibilityChanged(v: Int) {
+        super.onWindowVisibilityChanged(v)
+        if (v == VISIBLE) enfocada()?.let { muestra(it) }
+    }
+
     override fun onDetachedFromWindow() {
         removeCallbacks(asentar)
         removeCallbacks(apagar)
+        removeCallbacks(vacio)
+        // Con una película puesta no se sigue preparando Inicio por detrás.
+        modelo?.let { if (it.aviso === avisa) it.para() }
         Fotos.calla(oreja)
         Fotos.suelta(this)
         super.onDetachedFromWindow()
@@ -84,10 +95,11 @@ internal class InicioView @JvmOverloads constructor(c: Context, a: AttributeSet?
     }
 
     private val vacio = Runnable {
+        val red = Internet.hay.value
         if (hay.isEmpty()) datos.muestra(
             Contenido(
-                "sin", "No hay conexión a internet", 0, listOf("OK para volver a intentar"),
-                "Lo que ya descargaste se puede ver sin internet: abre el menú con la flecha izquierda y entra a Descargas.",
+                "sin", if (red) "La guía está tardando" else "No hay conexión a internet", 0, listOf("OK para volver a intentar"),
+                if (red) "" else "Lo que ya descargaste se puede ver sin internet: abre el menú con la flecha izquierda y entra a Descargas.",
                 null
             )
         )
@@ -135,7 +147,7 @@ internal class InicioView @JvmOverloads constructor(c: Context, a: AttributeSet?
         removeCallbacks(asentar)
         if (seguido) postDelayed(asentar, 130L) else asienta()
         val r = hay[f]
-        if (r.deSitios != null && nc >= r.tarjetas.size - 8) manos?.masDe(r.deSitios)
+        if (r.deSitios != null && r.hayMas && nc >= r.tarjetas.size - 8) manos?.masDe(r.deSitios)
         return true
     }
 

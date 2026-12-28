@@ -1391,7 +1391,8 @@ class ResultViewModel2 : ViewModel() {
                             }
                             if (stillCurrent()) {
                                 fichaSubs = subsFound.toList()
-                                postMerged()
+                                // Sin nada todavía no se avisa: los demás sitios pueden estar buscando.
+                                if (synchronized(merged) { merged.isNotEmpty() }) postMerged()
                             }
                         } catch (e: CancellationException) {
                             throw e
@@ -2611,6 +2612,11 @@ class ResultViewModel2 : ViewModel() {
 
         postEpisodeRange(min, range, DataStoreHelper.resultsSortingMode)
         postResume()
+    }
+
+    /** Chispa: al volver del reproductor el minuto ya es otro, haya llegado o no el aviso de que cambió. */
+    fun refreshResume() {
+        if (currentResponse != null) postResume()
     }
 
     private fun postResume() {

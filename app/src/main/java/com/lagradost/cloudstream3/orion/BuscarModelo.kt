@@ -50,6 +50,7 @@ internal class BuscarModelo : ViewModel() {
     private class Sesion(val q: String) {
         val union = Union()
         val rango = HashMap<String, Int>()
+        val porEstrenar = HashMap<String, Boolean>()
         val enSitios = HashSet<String>()
         var empezo = false
         var pagina = 0
@@ -58,6 +59,7 @@ internal class BuscarModelo : ViewModel() {
         var faltan = 1
         var respondieron = 0
         var sinRed = false
+        var sinGuia = false
     }
 
     var sitios: () -> List<MainAPI> = { emptyList() }
@@ -76,17 +78,22 @@ internal class BuscarModelo : ViewModel() {
     private var sesion: Sesion? = null
     private var trabajo: Job? = null
     private var siguiente: Job? = null
+    private var tarde: Job? = null
 
-    val buscando get() = trabajo?.isActive == true
+    val buscando get() = trabajo?.isActive == true || tarde?.isActive == true
+
+    /** Lo que hay en pantalla es de lo que se escribió antes: todavía no se entra ahí. */
+    val viejas get() = texto.isNotBlank() && sesion?.empezo != true
     val frase: String
         get() {
             val s = sesion
             val n = tarjetas.size
             return when {
                 texto.isBlank() -> if (n > 0) "Lo que más se mira hoy en el mundo" else ""
-                s == null || !s.empezo && buscando -> "Buscando"
+                s == null || !s.empezo && buscando -> if (Internet.hay.value) "Buscando" else "No hay conexión a internet"
                 n == 0 && buscando -> "Buscando en tus sitios"
-                n == 0 && s.sinRed -> "No hay conexión a internet"
+                n == 0 && s.sinRed -> if (Internet.hay.value) "La guía no contestó. Prueba otra vez." else "No hay conexión a internet"
+                n == 0 && s.sinGuia -> "La guía no contestó. Prueba otra vez."
                 n == 0 -> "Nada con ese nombre. Prueba con menos letras."
                 else -> (if (n == 1) "1 resultado" else Frases.miles(n) + " resultados") + if (buscando) ", y buscando más" else ""
             }
@@ -134,6 +141,7 @@ internal class BuscarModelo : ViewModel() {
         texto = t.take(80)
         trabajo?.cancel()
         siguiente?.cancel()
+        tarde?.cancel()
         sesion = null
         foco = 0
         val q = texto.trim()
@@ -147,18 +155,42 @@ internal class BuscarModelo : ViewModel() {
             delay(230)
             val s = Sesion(q)
             sesion = s
-            launch { deGuia(s) }
-            // Con la mano todavía escribiendo no se molesta a los sitios.
-            delay(420)
-            if (q.length > 1) deSitios(s) else s.faltan--
-        }.also { j -> j.invokeOnCompletion { if (it == null) viewModelScope.launch { alCambiar?.invoke() } } }
+            coroutineScope {
+                launch { deGuia(s) }
+                // Con la mano todavía escribiendo no se molesta a los sitios.
+                delay(420)
+                if (q.length > 1) deSitios(s)
+            }
+            // Nadie trajo nada: lo que se había buscado antes no se puede quedar en pantalla.
+            s.faltan = 0
+            if (!s.empezo) pon(s, emptyList())
+        }.also(::alAcabar)
+        alCambiar?.invoke()
+    }
+
+    private fun alAcabar(j: Job) {
+        j.invokeOnCompletion { if (it == null) viewModelScope.launch { alCambiar?.invoke() } }
+    }
+
+    /** Con la aplicación recién abierta los sitios siguen entrando: a los nuevos también se les pregunta. */
+    fun hayMasSitios() {
+        val s = sesion ?: return
+        if (s.q.length < 2) return
+        val antes = tarde
+        tarde = viewModelScope.launch {
+            deSitios(s)
+            antes?.join()
+        }.also(::alAcabar)
         alCambiar?.invoke()
     }
 
     private fun rango(s: Sesion, t: Tarjeta): Int {
         val o = t.obra
-        val cerca = Cercania.de(s.q, listOfNotNull(t.nombre, o?.titulo, o?.original))
-        val sinEstrenar = o != null && t.carta == null && t.clave !in s.enSitios && Renglones.estreno(o) != null
+        val cerca = s.rango.getOrPut(if (o == null) t.clave else t.clave + "+") {
+            Cercania.de(s.q, listOfNotNull(t.nombre, o?.titulo, o?.original))
+        }
+        val sinEstrenar = o != null && t.carta == null && t.clave !in s.enSitios &&
+            s.porEstrenar.getOrPut(o.clave) { Renglones.estreno(o) != null }
         return (if (sinEstrenar) 100 else 0) + cerca * 2 + if (t.carta != null || t.clave in s.enSitios) 0 else 1
     }
 
@@ -193,6 +225,7 @@ internal class BuscarModelo : ViewModel() {
         } catch (e: Exception) {
             logError(e)
             s.sinRed = s.respondieron == 0
+            s.sinGuia = true
         }
     }
 
@@ -223,9 +256,10 @@ internal class BuscarModelo : ViewModel() {
     }
 
     private suspend fun deSitios(s: Sesion) = coroutineScope {
-        s.sitios = sitios().map { EnSitio(it) }
+        val nuevos = sitios().filter { a -> s.sitios.none { it.api.name == a.name && it.api.mainUrl == a.mainUrl } }.map { EnSitio(it) }
+        s.sitios += nuevos
         val turno = Semaphore(5)
-        s.sitios.forEach { x -> launch { turno.withPermit { deSitio(s, x) } } }
+        nuevos.forEach { x -> launch { turno.withPermit { deSitio(s, x) } } }
     }
 
     /** Al llegar al final se piden las páginas que siguen, de la guía y de los sitios que tengan más. */

@@ -25,7 +25,9 @@ internal class Pestana(
 internal class MuroModelo : ViewModel() {
     class Lugar {
         var pestana: String? = null
-        val sub = HashMap<String, Int>()
+
+        /** Por nombre: la lista de sitios se reordena cuando terminan de cargar. */
+        val sub = HashMap<String, String>()
         val seccion = HashMap<String, Int>()
         var enMuro = false
     }
@@ -42,8 +44,9 @@ internal class MuroModelo : ViewModel() {
     }
 
     fun catalogo(pantalla: String, p: Pestana, sub: Int): Catalogo {
-        val k = "$pantalla/${p.clave}/$sub/${lugar(pantalla).seccion["${p.clave}/$sub"] ?: -1}"
-        if (!p.guarda) return p.crea(sub).also { n -> n.foco = catalogos.put(k, n)?.foco ?: 0 }
+        val n = p.subs.getOrNull(sub) ?: "$sub"
+        val k = "$pantalla/${p.clave}/$n/${lugar(pantalla).seccion["${p.clave}/$n"] ?: -1}"
+        if (!p.guarda) return p.crea(sub).also { c -> c.foco = catalogos.put(k, c)?.foco ?: 0 }
         return catalogos.getOrPut(k) { p.crea(sub) }
     }
 
@@ -89,10 +92,11 @@ internal class MuroModelo : ViewModel() {
                 }
                 todo(f(g.cine), f(g.tv))
             },
-            Pestana("anio", "Año", subs = anios.map { "$it" } + "Antes de 1900") { i ->
+            Pestana("anio", "Año", subs = anios.map { "$it" } + "Antes de 1900" + "Sin fecha") { i ->
                 val a = anios.getOrNull(i)
                 if (a != null) todo(emptyList(), emptyList(), desde = Dias.de(a, 1, 1), hasta = Dias.de(a, 12, 31))
-                else todo(emptyList(), emptyList(), desde = Dias.de(1800, 1, 1), hasta = Dias.de(1899, 12, 31))
+                else if (i == anios.size) todo(emptyList(), emptyList(), desde = Dias.de(1800, 1, 1), hasta = Dias.de(1899, 12, 31))
+                else Catalogo(listOf(SinFecha("movie", APARTE), SinFecha("tv")))
             },
             Pestana("pais", "País", subs = PAISES.map { it.second }) { i ->
                 val f = listOf("with_origin_country" to PAISES[i].first)
@@ -102,7 +106,7 @@ internal class MuroModelo : ViewModel() {
             Pestana("sitio", "Sitio", subs = sitios.map { it.name }) { i ->
                 val s = sitios[i]
                 Catalogo(
-                    sitios = Rastreo(3, lugar("explorar").seccion["sitio/$i"]) { listOf(s) }, une = false,
+                    sitios = Rastreo(3, lugar("explorar").seccion["sitio/${s.name}"]) { listOf(s) }, une = false,
                     vacio = "${s.name} no está respondiendo."
                 )
             }
@@ -184,7 +188,9 @@ internal class MuroModelo : ViewModel() {
     private class Genero(val nombre: String, val cine: String?, val tv: String?)
 
     private companion object {
-        val POPULAR = listOf("sort_by" to "popularity.desc")
+        /** Conciertos, peleas, especiales de humor y demás que la guía deja por fuera si no se piden. */
+        val APARTE = listOf("include_video" to "true")
+        val POPULAR = listOf("sort_by" to "popularity.desc") + APARTE
 
         /** Donde la guía de series no tiene el género, se usa su palabra clave (k). */
         val GENEROS = listOf(

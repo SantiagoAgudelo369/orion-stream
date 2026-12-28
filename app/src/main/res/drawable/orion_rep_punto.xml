@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- scrubber_drawable de la línea de avance: la línea le pasa su estado, por eso crece con el foco. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android" android:constantSize="true">
+    <item android:drawable="@drawable/orion_rep_punto_foco" android:state_focused="true" />
+    <item android:drawable="@drawable/orion_rep_punto_normal" />
+</selector>

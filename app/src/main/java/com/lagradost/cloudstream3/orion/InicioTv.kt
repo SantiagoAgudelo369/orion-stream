@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.orion
 
 import androidx.core.view.isVisible
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
@@ -15,6 +16,7 @@ import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_PLAY_FILE
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
+import kotlinx.coroutines.launch
 
 /** Conecta la pantalla de Inicio del televisor con los datos de la aplicación. */
 internal object InicioTv {
@@ -37,7 +39,8 @@ internal object InicioTv {
             override fun reintenta() {
                 modelo.renueva()
                 modelo.guardado()
-                home.loadAndCancel(DataStoreHelper.currentHomePage, forceReload = true, fromUI = true)
+                // Volver a intentar no es escoger ese sitio: con fromUI quedaba fijo como único.
+                home.loadAndCancel(DataStoreHelper.currentHomePage, forceReload = true)
             }
 
             override fun opciones(fila: Fila, t: Tarjeta) {
@@ -66,6 +69,18 @@ internal object InicioTv {
             }
         }
         modelo.arranca(a)
+        p.viewLifecycleOwner.lifecycleScope.launch {
+            var falto = false
+            Internet.hay.collect { hay ->
+                if (!hay) falto = true
+                else if (falto) {
+                    falto = false
+                    // Volvió el internet: si Inicio quedó a medias se arma solo.
+                    if (modelo.filas.value.isNullOrEmpty() || home.page.value !is Resource.Success) vista.manos?.reintenta()
+                    else modelo.renueva()
+                }
+            }
+        }
         vista.requestFocus()
     }
 }

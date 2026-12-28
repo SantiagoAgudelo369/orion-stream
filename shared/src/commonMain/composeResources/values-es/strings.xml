@@ -1,0 +1,11 @@
+<resources>
+    <string name="none">Ninguno</string>
+    <string name="no_results_found">No se encontró nada</string>
+    <string name="ok">Listo</string>
+    <string name="cancel">Cancelar</string>
+    <string name="transparency">Transparencia</string>
+    <string name="luminance">Brillo</string>
+    <string name="color">Color</string>
+    <string name="color_wheel">Rueda de color</string>
+    <string name="action_bar_up_description">Volver</string>
+</resources>

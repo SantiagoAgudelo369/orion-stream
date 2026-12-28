@@ -1492,11 +1492,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                             text.isVisible = false
                             return@setOnFocusChangeListener
                         }
-                        if (button.id == R.id.player_episodes_button) {
-                            toggleEpisodesOverlay(show = true)
-                        } else {
-                            toggleEpisodesOverlay(show = false)
-                        }
+                        // Chispa: la lista se abre con OK. «Episodios» queda en la mitad de la fila, y si se
+                        // abriera al pasar no dejaría llegar a los botones que siguen.
+                        toggleEpisodesOverlay(show = false)
                         text.isSelected = true
                         text.isVisible = true
                     }
@@ -1655,7 +1653,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         updateOrientation()
     }
 
-    private fun toggleEpisodesOverlay(show: Boolean) {
+    protected fun toggleEpisodesOverlay(show: Boolean) {
         if (show) onPlayerInteraction()
         if (show && !isShowingEpisodeOverlay) {
             previousPlayStatus = player.getIsPlaying()

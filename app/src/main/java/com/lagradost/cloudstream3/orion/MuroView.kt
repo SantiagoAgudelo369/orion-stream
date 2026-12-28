@@ -71,6 +71,12 @@ internal class MuroView(c: Context) : Escenario(c) {
         pideFotos()
     }
 
+    /** Mientras se estaba en otra aplicación, el equipo pudo botar las fotos. */
+    override fun onWindowVisibilityChanged(v: Int) {
+        super.onWindowVisibilityChanged(v)
+        if (v == VISIBLE) pideFotos()
+    }
+
     override fun onDetachedFromWindow() {
         removeCallbacks(asentar)
         Fotos.calla(oreja)
@@ -383,7 +389,13 @@ internal class MuroView(c: Context) : Escenario(c) {
             var sigue = false
             val hay = cat.tarjetas
             if (hay.isEmpty()) {
-                if (cat.fallo) aviso(l, "No hay conexión a internet", "OK para volver a intentar")
+                if (cat.fallo) aviso(
+                    l, when {
+                        !Internet.hay.value -> "No hay conexión a internet"
+                        cat.vacio != Catalogo.VACIO -> cat.vacio
+                        else -> "La guía no contestó"
+                    }, "OK para volver a intentar"
+                )
                 else if (cat.fin) aviso(l, cat.vacio, "")
                 else for (r in 0..2) for (i in 0 until COLS) rejilla.hueco(l, IZQ + i * PASO, tope + r * paso - y)
                 return false

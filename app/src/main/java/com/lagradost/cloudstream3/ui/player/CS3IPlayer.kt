@@ -90,6 +90,7 @@ import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.debugAssert
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.orion.Internet
 import com.lagradost.cloudstream3.ui.player.CustomDecoder.Companion.fixSubtitleAlignment
 import com.lagradost.cloudstream3.ui.player.live.LiveHelper
 import com.lagradost.cloudstream3.ui.player.live.PREFERRED_LIVE_OFFSET
@@ -114,6 +115,7 @@ import com.lagradost.cloudstream3.utils.WIDEVINE_DRM_UUID
 import com.lagradost.cloudstream3.utils.videoskip.VideoSkipStamp
 import com.lagradost.cloudstream4.AppSettings
 import com.lagradost.cloudstream4.SoftwareDecoding
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import okhttp3.Interceptor
 import org.chromium.net.CronetEngine
@@ -1569,6 +1571,21 @@ class CS3IPlayer : IPlayer {
         }
     }
 
+    private var esperandoInternet: Job? = null
+
+    /** true: no hay red y quedó esperando a que vuelva para seguir con lo mismo. */
+    private fun esperaInternet(suyo: ExoPlayer?): Boolean {
+        if (suyo == null || Internet.hay.value) return false
+        esperandoInternet?.cancel()
+        esperandoInternet = ioSafe {
+            Internet.espera()
+            // La red avisa que volvió un momento antes de poder encontrar los sitios.
+            delay(1_500)
+            runOnMainThread { if (exoPlayer === suyo && suyo.playbackState == Player.STATE_IDLE) suyo.prepare() }
+        }
+        return true
+    }
+
     private fun loadExo(
         context: Context,
         mediaSlices: List<MediaItemSlice>,
@@ -1737,6 +1754,10 @@ class CS3IPlayer : IPlayer {
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    // Chispa: sin internet la fuente no tiene la culpa. No se cambia de servidor ni se cierra
+                    // la película: se espera y sigue en el mismo minuto.
+                    if (esperaInternet(exoPlayer)) return super.onPlayerError(error)
+
                     // If the Network fails then ignore the exception if the stream has started playing.
                     // This is to switch mirrors automatically if the stream has not been fetched, but
                     // allow playing the buffer without internet. The duration alone does not tell:

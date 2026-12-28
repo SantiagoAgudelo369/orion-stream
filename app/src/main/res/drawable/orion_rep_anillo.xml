@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cargando: anillo fino que gira. ProgressBar mueve el nivel de 0 a 10000 y rotate lo vuelve una vuelta. -->
+<rotate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fromDegrees="0"
+    android:pivotX="50%"
+    android:pivotY="50%"
+    android:toDegrees="360">
+    <shape
+        android:innerRadius="19dp"
+        android:shape="ring"
+        android:thickness="1.5dp"
+        android:useLevel="false">
+        <size android:width="44dp" android:height="44dp" />
+        <gradient
+            android:centerColor="#40F4F4F2"
+            android:endColor="#F4F4F2"
+            android:startColor="#00F4F4F2"
+            android:type="sweep" />
+    </shape>
+</rotate>

@@ -30,6 +30,7 @@ import androidx.media3.ui.SubtitleView
 import androidx.preference.PreferenceManager
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.jaredrummler.android.colorpicker.ColorPickerDialog
+import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import com.lagradost.cloudstream3.CommonActivity.onColorSelectedEvent
@@ -432,6 +433,11 @@ class SubtitlesFragment : BaseDialogFragment<SubtitleSettingsBinding>(
 
     override fun getTheme(): Int {
         return R.style.DialogFullscreenPlayer
+    }
+
+    // Orión: el cuadro abre con su propio tema y perdía el color de la pantalla.
+    override fun onCreateDialog(savedInstanceState: Bundle?) = super.onCreateDialog(savedInstanceState).apply {
+        context.theme.applyStyle(CommonActivity.appliedColor, true)
     }
 
     var systemBarsAddPadding = isLayout(TV or EMULATOR)

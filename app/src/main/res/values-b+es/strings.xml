@@ -36,7 +36,7 @@
     <string name="subtitles_settings">Configurar Subtítulos</string>
     <string name="player_subtitles_settings_des">Configuración de subtítulos del reproductor</string>
     <string name="subtitles_shadow">Sombra</string>
-    <string name="chromecast_subtitles_settings">Subtítulos de Chomecast</string>
+    <string name="chromecast_subtitles_settings">Subtítulos de Chromecast</string>
     <string name="episode_action_download_subtitle">Descargar subtítulos</string>
     <string name="pref_category_subtitles">Subtítulos</string>
     <string name="subtitles_depressed">Deprimido</string>
@@ -101,7 +101,7 @@
     <string name="subs_background_color">Color de Fondo</string>
     <string name="subs_font_size">Tamaño de Fuente</string>
     <string name="player_speed_text_format" formatted="true">Velocidad (%.2f×)</string>
-    <string name="skip_loading">Omitir carga</string>
+    <string name="skip_loading">Empezar ya</string>
     <string name="app_dub_sub_episode_text_format" formatted="true">%1$s Ep. %2$d</string>
     <string name="next_episode_time_day_format" formatted="true">%1$d d %2$d h %3$d m</string>
     <string name="cast_format" formatted="true">Reparto: %s</string>
@@ -371,7 +371,7 @@
     <string name="video_ram_description">Provocará bloqueos aleatorios si se establece demasiado alto. No lo cambie si tiene poca memoria RAM, como un Android TV o un teléfono antiguo.</string>
     <string name="video_disk_description">Puede causar problemas en sistemas con poco espacio de almacenamiento, como dispositivos Android TV, si lo configura demasiado alto.</string>
     <string name="dns_pref">DNS sobre HTTPS</string>
-    <string name="dns_pref_summary">Útil para eludir los bloqueos del ISP</string>
+    <string name="dns_pref_summary">Sirve cuando tu operador de internet bloquea un sitio</string>
     <string name="add_site_pref">Clonar sitio</string>
     <string name="remove_site_pref">Eliminar sitio</string>
     <string name="add_site_summary">Añade un clon de un sitio existente, con una URL diferente</string>
@@ -420,7 +420,7 @@
     <string name="nsfw_singular">NSFW</string>
     <string name="other_singular">Video</string>
     <string name="pref_category_links">Enlaces</string>
-    <string name="pref_category_backup">Backup</string>
+    <string name="pref_category_backup">Copia de seguridad</string>
     <string name="pref_category_cache">Caché</string>
     <string name="create_account">Crear cuenta</string>
     <string name="error_invalid_url">URL Inválida</string>
@@ -506,7 +506,7 @@
     <string name="jsdelivr_enabled">No se ha podido acceder a GitHub. Activando el proxy jsDelivr…</string>
     <string name="jsdelivr_proxy_summary">Eludir el bloqueo de URLs crudas de github usando jsDelivr. Puede causar que las actualizaciones se retrasen unos días.</string>
     <string name="revert">Revertir</string>
-    <string name="pref_category_bypass">ISP Bypasses</string>
+    <string name="pref_category_bypass">Bloqueos del operador</string>
     <string name="watch_quality_pref_data">Calidad de visualización preferida (Datos móviles)</string>
     <string name="help">Ayuda</string>
     <string name="quality_profile_help">Aquí puedes cambiar el orden de las fuentes. Si un vídeo tiene una prioridad más alta, aparecerá más arriba en la selección de las fuentes. La suma de la prioridad de la fuente y la prioridad de la calidad es la prioridad del vídeo. \n \nFuente A: 3 \nCalidad B: 7 \nTendrá una prioridad en el vídeo combinada de 10. \n \nNOTA: ¡Si la suma es 10 o más el reproductor saltará automáticamente la carga cuando se cargue ese enlace!</string>
@@ -772,4 +772,22 @@
     <string name="edit_profile_image_default">Imágenes por defecto</string>
     <string name="installed_plugins">Complementos instalados</string>
     <string name="compressor_makeup_label">Ajuste obtenido: +%d dB</string>
+    <string name="error_file_io_toast">No se pudo guardar el archivo. Escoge otra carpeta de descargas.</string>
+    <string name="error_file_unknown_toast">No se pudo descargar. Intenta otra vez.</string>
+    <string name="error_file_invalid_toast">Ese servidor no deja descargar. Prueba con otro.</string>
+    <string name="libass_subtitles_settings">Subtítulos con su diseño original (ASS/SSA)</string>
+    <string name="libass_subtitles_settings_des">Los muestra con las letras, los colores y los efectos con que los hicieron. Tus ajustes de letra no se les aplican.</string>
+    <string name="auto_skip_popup_settings">Saltar automáticamente</string>
+    <string name="auto_skip_popup_settings_des">Salta la entrada y los créditos después de una cuenta regresiva. Se cancela con cualquier tecla.</string>
+    <string name="auto_skip_countdown_settings">Cuenta regresiva para saltar (segundos)</string>
+    <string name="auto_skip_countdown_settings_des">Cuánto espera antes de saltar. Con 0 salta de una vez.</string>
+    <string name="auto_skip_types_settings">Qué se salta automáticamente</string>
+    <string name="hardware_decoding">Con el chip del equipo</string>
+    <string name="hardware_then_software_decoding">Con el chip y, si falla, por programa</string>
+    <string name="software_decoding_video">Video procesado por programa</string>
+    <string name="software_decoding_audio">Sonido procesado por programa</string>
+    <string name="software_decoding_audio_desc">Reconoce más formatos de sonido y arregla algunas películas mudas</string>
+    <string name="tunneled_playback">Video directo a la pantalla</string>
+    <string name="tunneled_playback_desc">Puede quitar los tirones en 4K. En algunos equipos causa fallas</string>
+    <string name="legal_notice_text">Cualquier asunto legal sobre el contenido de esta aplicación se trata con los sitios y proveedores que alojan los archivos, porque no tenemos relación con ellos. \n\nEn caso de infracción de derechos de autor, comunícate directamente con los responsables o con los sitios de streaming. \n\nLa aplicación es solo para uso educativo y personal. \n\nOrión Stream no aloja contenido y no controla qué se publica o se retira. Funciona como un buscador, igual que Google: no aloja, no sube y no administra videos ni películas. Recorre, reúne y muestra enlaces en una pantalla cómoda. \n\nSolo consulta sitios de terceros que cualquiera puede abrir con un navegador. Cada persona responde por no violar las leyes del lugar donde vive. Usa Orión Stream bajo tu propio riesgo. </string>
 </resources>

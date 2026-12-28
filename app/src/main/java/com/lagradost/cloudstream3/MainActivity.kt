@@ -743,6 +743,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
     }
 
+    /** Se mira cada vez que se entra: la cuenta se puede conectar o quitar con la aplicación abierta. */
+    private fun ponMiLista(navController: NavController) {
+        val conCuenta = AccountManager.syncApis.any { it.isAvailable && it.name != AccountManager.localListApi.name }
+        (navController.graph.findNode(R.id.navigation_library) as? FragmentNavigator.Destination)?.setClassName(
+            (if (conCuenta) com.lagradost.cloudstream3.ui.library.LibraryFragment::class.java else MiListaFragment::class.java).name
+        )
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val hecho = CommonActivity.dispatchKeyEvent(this, event) ?: super.dispatchKeyEvent(event)
         // En las pantallas de siempre el menú se abre con la flecha izquierda cuando ya no hay nada más a ese lado.
@@ -751,7 +759,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         ) {
             val v = currentFocus
             val menu = findViewById<MenuOrion>(R.id.orion_menu)
-            if (menu?.lugar != null && !menu.abierto && (v == null || v.focusSearch(View.FOCUS_LEFT) == null)) {
+            if (menu?.lugar != null && !menu.abierto && v?.focusSearch(View.FOCUS_LEFT)?.isShown != true) {
                 menu.abre(v)
                 return true
             }
@@ -851,8 +859,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         val destinationId = item.itemId
 
+        // Orión: el menú lleva a la sección. Con una ficha encima se guardaba junta y volvía a salir la ficha.
+        while (navController.currentDestination?.id == R.id.navigation_ficha && navController.popBackStack()) Unit
+
         // Check if we are already at the selected destination
         if (navController.currentDestination?.id == destinationId) return false
+        if (isLayout(TV) && destinationId == navController.graph.findStartDestination().id &&
+            navController.popBackStack(destinationId, inclusive = false, saveState = true)
+        ) return true
 
         // Make all nav buttons focus on this specific view when nextFocusRightId
         val targetView = when (destinationId) {
@@ -1788,11 +1802,13 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 (navController.graph.findNode(id) as? FragmentNavigator.Destination)?.setClassName(pantalla.name)
             }
             cambia(R.id.navigation_search, BuscarFragment::class.java)
-            val conCuenta = AccountManager.syncApis.any { it.isAvailable && it.name != AccountManager.localListApi.name }
-            if (!conCuenta) cambia(R.id.navigation_library, MiListaFragment::class.java)
+            ponMiLista(navController)
         }
 
         navController.addOnDestinationChangedListener { _: NavController, navDestination: NavDestination, bundle: Bundle? ->
+            // Chispa: Android le quita el idioma a la aplicación cuando un sitio abre el navegador interno por
+            // primera vez, y el reproductor salía con palabras en inglés.
+            if (navDestination.matchDestination(R.id.navigation_player)) updateLocale()
             // Intercept search and add a query
             updateNavBar(navDestination)
             if (navDestination.matchDestination(R.id.navigation_search) && !nextSearchQuery.isNullOrBlank()) {
@@ -1954,6 +1970,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         findViewById<MenuOrion>(R.id.orion_menu)?.takeIf { isLayout(TV) }?.apply {
             alElegir = { l ->
+                if (l == MenuOrion.Lugar.LISTA) ponMiLista(navController)
                 binding?.navRailView?.menu?.findItem(l.id)?.let { onNavDestinationSelected(it, navController) }
             }
             alSalir = {

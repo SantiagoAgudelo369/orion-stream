@@ -52,6 +52,7 @@ import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import com.lagradost.cloudstream3.CommonActivity.showToast
+import com.lagradost.cloudstream3.CommonActivity.updateLocale
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.LoadResponse.Companion.getAniListId
 import com.lagradost.cloudstream3.LoadResponse.Companion.getImdbId
@@ -71,6 +72,9 @@ import com.lagradost.cloudstream3.isLiveStream
 import com.lagradost.cloudstream3.isMovieType
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.orion.Episodios
+import com.lagradost.cloudstream3.orion.Frases
+import com.lagradost.cloudstream3.orion.Internet
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.mvvm.observeNullable
 import com.lagradost.cloudstream3.mvvm.safe
@@ -105,7 +109,6 @@ import com.lagradost.cloudstream3.ui.subtitles.SUBTITLE_AUTO_SELECT_KEY
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragment.Companion.getAutoSelectLanguageTagIETF
 import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragmentDialog2
-import com.lagradost.cloudstream3.utils.AppContextUtils.getShortSeasonText
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.AppContextUtils.sortSubs
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
@@ -136,6 +139,7 @@ import com.lagradost.cloudstream4.AppSettings
 import com.lagradost.safefile.SafeFile
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
@@ -238,6 +242,14 @@ class GeneratorPlayer : FullScreenPlayer() {
         val tracks = player.getVideoTracks()
         playerBinding?.playerTracksBtt?.isVisible =
             tracks.allVideoTracks.size > 1 || tracks.allAudioTracks.size > 1
+        // Chispa: el botón dice lo que se va a encontrar adentro.
+        if (isLayout(TV or EMULATOR)) playerBinding?.playerTracksBtt?.setText(
+            when {
+                tracks.allAudioTracks.size <= 1 -> R.string.orion_rep_calidad
+                tracks.allVideoTracks.size <= 1 -> R.string.orion_rep_sonido
+                else -> R.string.orion_rep_sonido_calidad
+            }
+        )
         // Only set the preferred language if it is available.
         // Otherwise, it may give some users audio track init failed!
         if (tracks.allAudioTracks.any { it.language == preferredAudioTrackLanguage }) {
@@ -1758,7 +1770,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         val load = viewModel.state.generatorState?.response ?: return
         val episode = currentMeta as? ResultEpisode
-        titleView.text = load.name
+        titleView.text = Frases.limpia(load.name).first.first()
 
         bindLogo(
             url = load.logoUrl,
@@ -1768,17 +1780,15 @@ class GeneratorPlayer : FullScreenPlayer() {
         )
 
         val meta = arrayOf(
-            load.tags?.takeIf { it.isNotEmpty() }?.take(6)?.joinToString(", "),
+            episode?.episode?.takeIf { !load.type.isMovieType() }?.let { e ->
+                episode.season?.let { getString(R.string.orion_rep_temporada_episodio, it, e) }
+                    ?: getString(R.string.orion_rep_solo_episodio, e)
+            },
             load.year?.toString(),
-            if (!load.type.isMovieType())
-                context?.getShortSeasonText(
-                    episode = episode?.episode,
-                    season = episode?.season
-                )
-            else null,
-            load.score?.let { "⭐ $it" }
+            load.tags?.takeIf { it.isNotEmpty() }?.take(3)?.joinToString(", "),
         ).filterNotNull()
-            .joinToString(" • ")
+            // Separados con aire, igual que en la ficha.
+            .joinToString("\u2003")
 
         metaView.text = meta
         metaView.isVisible = meta.isNotBlank()
@@ -2090,7 +2100,52 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         playerBinding?.playerEpisodeFillerHolder?.isVisible = isFiller ?: false
         playerBinding?.playerVideoTitle?.text = playerVideoTitle
+        ponCapitulo()
         playerBinding?.offlinePin?.isVisible = viewModel.generator is DownloadFileGenerator
+    }
+
+    /** Chispa: en el televisor el nombre va limpio y la temporada con el episodio en su propia línea. */
+    private fun ponCapitulo() {
+        val renglon = playerBinding?.root?.findViewById<TextView>(R.id.orion_rep_capitulo) ?: return
+        val ctx = context ?: return
+        val serie = getHeaderName()?.takeIf { it.isNotBlank() } ?: return
+        val meta = currentMeta
+        val (nombre, temporada, episodio, clase) = when (meta) {
+            is ResultEpisode -> Capitulo(Episodios.nombre(meta), meta.season, meta.episode, meta.tvType)
+            is ExtractorUri -> Capitulo(meta.name, meta.season, meta.episode, meta.tvType)
+            else -> return
+        }
+        if (limitTitle == 0) playerBinding?.playerVideoTitle?.text = Frases.limpia(serie).first.first()
+        val suyo = nombre?.takeIf { it.isNotBlank() && it != serie && !SIN_NOMBRE.matches(it.trim()) }
+        // Hay sitios que guardan una película como serie de un solo episodio.
+        if (suyo == null && (viewModel.generator?.videos?.size ?: 0) <= 1 && (temporada ?: 1) <= 1 && (episodio ?: 1) <= 1) {
+            renglon.isVisible = false
+            return
+        }
+        val partes = arrayListOf<String>()
+        if (clase.isEpisodeBased() && episodio != null) partes += if (temporada == null)
+            ctx.getString(R.string.orion_rep_solo_episodio, episodio)
+        else ctx.getString(R.string.orion_rep_temporada_episodio, temporada, episodio)
+        suyo?.takeIf { clase.isEpisodeBased() }?.let { partes += it }
+        renglon.text = partes.joinToString(": ")
+        renglon.isVisible = partes.isNotEmpty()
+    }
+
+    private val SIN_NOMBRE = Regex("""(cap[ií]tulo|episodio|episode|parte|ep\.?)?\s*\d+""", RegexOption.IGNORE_CASE)
+
+    private data class Capitulo(val nombre: String?, val temporada: Int?, val episodio: Int?, val clase: TvType?)
+
+    /** Chispa: si se va el internet se dice; la película sigue sola cuando vuelve. */
+    private fun avisaSinInternet(aviso: View) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            Internet.hay.collectLatest { hay ->
+                aviso.isVisible = false
+                while (!hay) {
+                    aviso.isVisible = currentPlayerStatus != CSPlayerLoading.IsPlaying
+                    delay(1_000)
+                }
+            }
+        }
     }
 
     fun setPlayerDimen(widthHeight: Pair<Int, Int>?) {
@@ -2430,8 +2485,22 @@ class GeneratorPlayer : FullScreenPlayer() {
         onPlayerInteraction()
         try {
             playerBinding?.apply {
-                playerEpisodeList.setRecycledViewPool(EpisodeAdapter.sharedPool)
-                playerEpisodeList.adapter = EpisodeAdapter(
+                val tele = isLayout(TV or EMULATOR)
+                activity?.updateLocale()
+                val aqui = viewModel.state.generatorState?.index ?: -1
+                if (!tele) playerEpisodeList.setRecycledViewPool(EpisodeAdapter.sharedPool)
+                playerEpisodeList.adapter = if (tele) Episodios.Lista(allMeta ?: emptyList(), aqui) { i ->
+                    if (i == aqui) {
+                        playerPausePlay.requestFocus()
+                        toggleEpisodesOverlay(show = false)
+                        player.handleEvent(CSPlayerEvent.Play)
+                    } else {
+                        isNextEpisode = false
+                        releasePlayer()
+                        playerEpisodeOverlay.isGone = true
+                        viewModel.loadThisEpisode(i)
+                    }
+                } else EpisodeAdapter(
                     false,
                     { episodeClick ->
                         if (episodeClick.action == ACTION_CLICK_DEFAULT) {
@@ -2541,6 +2610,9 @@ class GeneratorPlayer : FullScreenPlayer() {
         unwrapBundle(arguments)
 
         super.onBindingCreated(binding, savedInstanceState)
+        context?.let { Internet.mira(it) }
+        binding.root.findViewById<View>(R.id.orion_rep_sin_internet)?.let(::avisaSinInternet)
+        viewLifecycleOwner.lifecycleScope.launch { Episodios.llegaron.collect { ponCapitulo() } }
 
         // Avoid showing no links found
         if (generator == null || index == null) {

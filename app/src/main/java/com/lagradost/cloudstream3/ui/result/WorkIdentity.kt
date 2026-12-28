@@ -20,12 +20,15 @@ import java.util.Locale
  * letras y números separados por un espacio. Así "El Mago (1949)" y "el mago" quedan iguales.
  * Usa java.text (no android.*), así que corre en pruebas JVM puras.
  */
+private val TILDES = Regex("\\p{Mn}+")
+private val OTROS_SIGNOS = Regex("[^a-z0-9]+")
+
 fun normalizeWorkTitle(title: String?): String {
     val t = title ?: return ""
     val noAccents = Normalizer.normalize(t, Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "")
+        .replace(TILDES, "")
     return noAccents.lowercase(Locale.ROOT)
-        .replace(Regex("[^a-z0-9]+"), " ")
+        .replace(OTROS_SIGNOS, " ")
         .trim()
 }
 

@@ -53,6 +53,11 @@ abstract class MuroFragment(private val pantalla: String) : Fragment() {
             // Las del Top 10 entran apenas llegan, sin quitarle el foco a la pestaña en que se está.
             Guia.listas.collect { if (modelo.ultimo().map { it.clave } != pestanas.map { it.clave }) arma() }
         }
+        // Al volver el internet sigue donde iba, sin que nadie tenga que oprimir nada.
+        Internet.mira(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            Internet.hay.collect { hay -> if (hay) actual?.takeIf { it.fallo }?.let { modelo.mas(it) } }
+        }
         view.requestFocus()
     }
 
@@ -66,7 +71,7 @@ abstract class MuroFragment(private val pantalla: String) : Fragment() {
         pon(if (lugar.enMuro) MuroView.Zona.MURO else vista?.zona ?: MuroView.Zona.PESTANAS)
     }
 
-    private fun sub(p: Pestana) = (lugar.sub[p.clave] ?: 0).coerceIn(0, maxOf(0, p.subs.size - 1))
+    private fun sub(p: Pestana) = p.subs.indexOf(lugar.sub[p.clave]).coerceAtLeast(0)
 
     private fun pon(z: MuroView.Zona) {
         val v = vista ?: return
@@ -82,6 +87,9 @@ abstract class MuroFragment(private val pantalla: String) : Fragment() {
                 p.subs, s, if (p.subs.isEmpty()) p.nota else ""
             ), c, z
         )
+        // Una lista que quedó vacía no tiene carátulas donde pararse: Atrás tiene que salir.
+        lugar.enMuro = v.zona == MuroView.Zona.MURO
+        atiendeAtras()
         if (c.tarjetas.isEmpty()) modelo.mas(c)
     }
 
@@ -98,7 +106,7 @@ abstract class MuroFragment(private val pantalla: String) : Fragment() {
             i = pestana
             val p = pestanas[i]
             lugar.pestana = p.clave
-            if (sub >= 0) lugar.sub[p.clave] = sub
+            p.subs.getOrNull(sub)?.let { lugar.sub[p.clave] = it }
             pon(vista?.zona ?: MuroView.Zona.PESTANAS)
         }
 
@@ -109,7 +117,7 @@ abstract class MuroFragment(private val pantalla: String) : Fragment() {
             if (p.clave != "sitio" || vista?.zona != MuroView.Zona.SUBS) return false
             val s = modelo.secciones(sub)
             if (s.size < 2) return false
-            val k = "sitio/$sub"
+            val k = "sitio/${p.subs[sub]}"
             val hoy = lugar.seccion[k]
             fun escoge(n: Int?) {
                 if (n == null) lugar.seccion.remove(k) else lugar.seccion[k] = n
@@ -156,6 +164,8 @@ abstract class MuroFragment(private val pantalla: String) : Fragment() {
         afterPluginsLoadedEvent += ::recarga
         vista?.requestFocus()
         atiendeAtras()
+        // El aviso pudo llegar mientras se estaba en otra pantalla.
+        recarga(false)
     }
 
     override fun onPause() {

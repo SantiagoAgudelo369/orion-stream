@@ -50,6 +50,7 @@ internal class Fila(
     val tarjetas: List<Tarjeta>,
     /** Nombre de la fila en el catálogo de los sitios, para pedir más al llegar al final. */
     val deSitios: String? = null,
+    val hayMas: Boolean = false,
 ) {
     enum class Clase(val alto: Float, val paso: Float, val caben: Int, val ancho: Float, val altoFoto: Float) {
         SEGUIR(338f, 396f, 4, 372f, 209f),

@@ -13,12 +13,14 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.lagradost.cloudstream3.MainActivity
+import com.lagradost.cloudstream3.MainActivity.Companion.afterPluginsLoadedEvent
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.ui.search.SearchFragment
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterVideoProviders
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPressedCallback
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
+import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import kotlinx.coroutines.launch
 
@@ -93,13 +95,21 @@ class BuscarFragment : Fragment() {
         else a.detachBackPressedCallback(ATRAS)
     }
 
+    /** Los sitios terminan de cargar un momento después de abrir la aplicación. */
+    @Suppress("UNUSED_PARAMETER")
+    private fun recarga(aFuerza: Boolean) {
+        main { if (view != null) modelo.hayMasSitios() }
+    }
+
     override fun onResume() {
         super.onResume()
+        afterPluginsLoadedEvent += ::recarga
         vista?.requestFocus()
         atiendeAtras()
     }
 
     override fun onPause() {
+        afterPluginsLoadedEvent -= ::recarga
         activity?.detachBackPressedCallback(ATRAS)
         super.onPause()
     }

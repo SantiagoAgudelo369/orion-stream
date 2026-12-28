@@ -64,7 +64,6 @@ import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UiText
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /** Lo que la ficha recuerda mientras se ve la película y se vuelve. */
 internal class FichaEstado : ViewModel() {
@@ -82,6 +81,9 @@ internal class FichaEstado : ViewModel() {
 
     /** Episodio del que se están mirando los servidores; null = lista de episodios. */
     var deEpisodio: ResultEpisode? = null
+
+    /** Algún sitio no contestó, así que «no está» no se puede asegurar. */
+    var faltaron = false
     var vista = ""
     var orden: List<String> = emptyList()
     var busqueda: Job? = null
@@ -101,11 +103,16 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
     private var episodios: List<ResultEpisode> = emptyList()
     private var sigue: ResumeWatchingStatus? = null
     private var servidores: Resource<List<FichaServerOption>>? = null
+    private var servidoresDe: Int? = null
+
+    /** Dónde quedó el foco mientras llegan los servidores del episodio escogido; null = no se espera nada. */
+    private var esperando: String? = null
+    private var cargando: Job? = null
     private var estaEn: WatchType = WatchType.NONE
     private var favorita: Boolean? = null
     private var avances: List<ExtractorLink> = emptyList()
-    private var capitulos: Map<Int, Guia.Capitulo> = emptyMap()
-    private var deTemporada = -1
+    /** Serie y temporada a la que ya se le preguntaron los nombres. */
+    private var nombrada: String? = null
     private var espera: Dialog? = null
     private var pregunta: Dialog? = null
     private var fallo: String? = null
@@ -138,18 +145,22 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
     }
 
     @Suppress("UNUSED_PARAMETER")
-    private fun actualiza(id: Int?) = modelo.reloadEpisodes()
+    private fun actualiza(id: Int?) {
+        modelo.reloadEpisodes()
+        modelo.refreshResume()
+    }
 
     private fun recarga(aFuerza: Boolean) {
         if (estado.sinSitio) {
             if (estado.ninguno || estado.busqueda == null) buscaSitio()
-        } else if (!modelo.hasLoaded() || aFuerza) carga()
+        } else if (cargando?.isActive != true && (!modelo.hasLoaded() || aFuerza)) carga()
     }
 
     override fun onResume() {
         afterPluginsLoadedEvent += ::recarga
         super.onResume()
         vista?.requestFocus()
+        modelo.refreshResume()
     }
 
     override fun onStop() {
@@ -160,7 +171,9 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
     private fun carga() {
         val d = datos ?: return
         fallo = null
-        modelo.load(activity, estado.url, estado.sitio, d.showFillers, d.dubStatus, d.start)
+        // El arranque directo vale una sola vez: repetirlo abría dos reproductores, uno encima del otro.
+        val arranque = d.start.takeIf { d.restart || !modelo.hasLoaded() }
+        cargando = modelo.load(activity, estado.url, estado.sitio, d.showFillers, d.dubStatus, arranque)
     }
 
     override fun onBindingCreated(binding: FragmentFichaBinding) {
@@ -210,7 +223,14 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
             val r = Donde.enCatalogo(obra, catalogo) ?: run {
                 val sitios = a.filterVideoProviders()
                 val actual = DataStoreHelper.currentHomePage
-                Donde.busca(obra, sitios.sortedByDescending { it.name == actual }, Guia.nombres(obra))
+                val h = Donde.busca(obra, sitios.sortedByDescending { it.name == actual }, Guia.nombres(obra))
+                // Con la aplicación recién abierta los sitios siguen entrando: a los nuevos también se les pregunta.
+                if (h.carta == null && a.filterVideoProviders().size > sitios.size) {
+                    buscaSitio()
+                    return@launch
+                }
+                estado.faltaron = h.faltaron
+                h.carta
             }
             if (r == null) {
                 estado.ninguno = true
@@ -230,8 +250,17 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
     /** Reparto, y para lo que viene de un sitio, su ficha pública si se reconoce con seguridad. */
     private fun completaObra() {
         val c = context?.applicationContext ?: return
-        viewLifecycleOwner.lifecycleScope.launch {
+        // Al darle «Seguir» el reproductor tapa la ficha enseguida: lo que falta por saber llega igual.
+        lifecycleScope.launch {
             Guia.abre(c)
+            if (estado.obra == null) {
+                // Android había cerrado la aplicación con esta ficha abierta: lo guardado se puede leer apenas ahora.
+                estado.obra = Abrir.obraDe(arguments?.getString(OBRA)) ?: Abrir.obraDe(estado.url)
+                if (estado.sinSitio) {
+                    if (estado.obra == null) estado.ninguno = true else if (estado.busqueda == null) buscaSitio()
+                    pinta()
+                }
+            }
             val o = estado.obra ?: pagina?.let { reconoce(it) } ?: return@launch
             val antes = peli
             estado.obra = Guia.conFoto(c, o)
@@ -246,15 +275,22 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
     /** Hay sitios que solo escriben «Capítulo 01»: el nombre, la reseña y la duración salen de la guía. */
     private fun nombraEpisodios() {
         val o = estado.obra ?: return
-        val t = episodios.firstOrNull()?.season ?: if (episodios.isEmpty()) return else 1
-        if (t == deTemporada || view == null) return
-        deTemporada = t
-        capitulos = emptyMap()
-        viewLifecycleOwner.lifecycleScope.launch {
+        val suyos = episodios
+        val primero = suyos.firstOrNull() ?: return
+        val t = primero.season ?: 1
+        val cual = "${primero.parentId}/$t"
+        if (cual == nombrada) return
+        nombrada = cual
+        lifecycleScope.launch {
             val c = Guia.temporada(o, t)
+            if (c.isEmpty()) {
+                // No contestó: a la próxima se le pregunta otra vez.
+                if (cual == nombrada) nombrada = null
+                return@launch
+            }
             // Si el sitio trae más de los que tiene la temporada, los cuenta de otra forma.
-            if (t != deTemporada || c.isEmpty() || episodios.any { it.episode > 0 && it.episode !in c }) return@launch
-            capitulos = c
+            if (suyos.any { it.episode > 0 && it.episode !in c }) return@launch
+            Episodios.guarda(primero.parentId, t, c)
             pinta()
         }
     }
@@ -310,6 +346,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         observeNullable(modelo.fichaServers) { r ->
             servidores = r
             pinta()
+            llegaronServidores()
         }
         observe(modelo.watchStatus) { w ->
             estaEn = w
@@ -388,9 +425,31 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         v.acciones(acciones(), if (estado.accion != null && v.accion == null) estado.accion else null)
         val p = panel()
         v.panel(p, if (v.panel == null) estado.renglon else null)
-        val dentro = peli == null && estado.deEpisodio != null
-        if (dentro) (activity as? MainActivity)?.attachBackPressedCallback(ATRAS) { sueltaEpisodio() }
+        val enReparto = estado.vista == REPARTO && modelo.reparto().isNotEmpty()
+        val dentro = enReparto || (peli == null && estado.deEpisodio != null)
+        if (dentro) (activity as? MainActivity)?.attachBackPressedCallback(ATRAS) {
+            if (estado.vista == REPARTO) {
+                estado.vista = ""
+                pinta()
+            } else sueltaEpisodio()
+        }
         else (activity as? MainActivity)?.detachBackPressedCallback(ATRAS)
+    }
+
+    /** Mientras se buscaban, el panel estaba vacío y el foco esperó a la izquierda: vuelve si nadie lo movió. */
+    private fun llegaronServidores() {
+        val v = vista ?: return
+        val donde = esperando ?: return
+        if (v.panel?.renglones.isNullOrEmpty()) return
+        esperando = null
+        if (!v.enPanel && v.accion?.que == donde) v.lado(true)
+    }
+
+    /** Otra temporada, otra versión u otro tramo: lo que se miraba a la derecha era de la lista anterior. */
+    private fun aLaLista() {
+        estado.deEpisodio = null
+        estado.vista = ""
+        esperando = null
     }
 
     private fun sueltaEpisodio() {
@@ -464,8 +523,8 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
             l += Accion(BAJA, "Descargar")
             if (avances.isNotEmpty()) l += Accion(AVANCE, "Tráiler")
         } else {
-            val e = porVer()
-            if (e != null) l += Accion(VER, if (s != null) "Seguir" else "Ver", capitulo(e))
+            val e = estado.deEpisodio ?: porVer()
+            if (e != null) l += Accion(VER, if (s != null && e.id == porVer()?.id) "Seguir" else "Ver", capitulo(e))
             else if (texto(pagina?.noEpisodesFoundText).isEmpty()) l += Accion(VER, "Ver", if (estado.verAlHallar) "apenas aparezca" else "")
             val t = modelo.seasonSelections.value.orEmpty()
             if (t.size > 1) l += Accion(TEMPORADA, "Elegir temporada")
@@ -502,7 +561,8 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         }
         if (estado.sinSitio) return if (estado.ninguno) Panel(
             "Dónde verla", emptyList(), sitios,
-            aviso = "Todavía no está en ninguno de tus sitios. Cuando la suban aparece aquí."
+            aviso = if (estado.faltaron) "No apareció en los sitios que contestaron. Otros no respondieron: puedes buscar otra vez."
+            else "Todavía no está en ninguno de tus sitios. Cuando la suban aparece aquí."
         ) else Panel("Dónde verla", emptyList(), sitios, aviso = "Buscando en tus sitios…")
         val f = fallo
         if (f != null && pagina == null) return Panel(
@@ -511,7 +571,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         if (pagina?.comingSoon == true) return Panel("Dónde verla", emptyList(), sitios, aviso = "Todavía no ha salido.")
         val e = estado.deEpisodio
         if (peli != null || e != null) return dondeVer(if (peli == null && e != null) "Dónde ver el episodio ${e.episode}" else "Dónde verla")
-        if (episodios.isNotEmpty()) return Panel(tituloTemporada(), episodios.map { renglon(it) }, Panel.Clase.EPISODIOS)
+        if (episodios.isNotEmpty()) return Panel(tituloTemporada(), episodios.map { Episodios.renglon(it) }, Panel.Clase.EPISODIOS)
         val sin = texto(pagina?.noEpisodesFoundText)
         return Panel(
             if (esSerie()) "Episodios" else "Dónde verla", emptyList(), sitios,
@@ -530,26 +590,6 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
             !n.isNullOrEmpty() -> n
             else -> "Episodios"
         }
-    }
-
-    private fun renglon(e: ResultEpisode): Renglon {
-        val visto = e.videoWatchState == VideoWatchState.Watched || (e.duration > 0 && e.getWatchProgress() >= .95f)
-        val avance = if (visto || e.duration <= 0) 0f else e.position.toFloat() / e.duration
-        val de = capitulos[e.episode]
-        val dato = when {
-            visto -> "Visto"
-            avance > .01f -> "Quedan " + Frases.duracion(((e.duration - e.position) / 60_000f).roundToInt().coerceAtLeast(1))
-            (e.runTime ?: 0) >= 60 -> Frases.duracion(e.runTime!! / 60)
-            de != null && de.minutos > 0 -> Frases.duracion(de.minutos)
-            else -> ""
-        }
-        val n = e.name?.trim().orEmpty()
-        val suelto = n.isEmpty() || SUELTO.matches(Frases.normal(n))
-        val suyo = de?.nombre?.takeIf { it.isNotBlank() && !SUELTO.matches(Frases.normal(it)) }
-        return Renglon(
-            "e:${e.id}", if (e.episode > 0) "${e.episode}" else "", if (!suelto) n else suyo ?: "Episodio ${e.episode}", dato,
-            if (avance > .01f) avance else 0f, e.description?.html()?.toString()?.trim().orEmpty().ifEmpty { de?.resena.orEmpty() }
-        )
     }
 
     private fun dondeVer(titulo: String): Panel {
@@ -604,7 +644,8 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         override fun mudo() = Unit
 
         override fun haz(a: Accion) {
-            val e = peli ?: porVer()
+            esperando = null
+            val e = peli ?: estado.deEpisodio ?: porVer()
             when (a.que) {
                 VER -> if (e != null && pagina != null) ver(e) else {
                     estado.verAlHallar = !estado.verAlHallar
@@ -632,7 +673,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         }
 
         override fun sostiene(a: Accion) {
-            val e = peli ?: porVer() ?: return
+            val e = peli ?: estado.deEpisodio ?: porVer() ?: return
             if (a.que == VER || a.que == CERO || a.que == BAJA) modelo.handleAction(EpisodeClickEvent(ACTION_SHOW_OPTIONS, e))
             else if (a.que == LISTA) estados() else haz(a)
         }
@@ -642,9 +683,12 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
                 val e = episodios.firstOrNull { "e:${it.id}" == r.clave } ?: return
                 estado.deEpisodio = e
                 estado.orden = emptyList()
-                servidores = null
+                // Si es el mismo de antes, su lista ya está y el modelo no la vuelve a mandar.
+                if (servidoresDe != e.id) servidores = null
+                servidoresDe = e.id
                 modelo.resolveFichaServers(e)
                 pinta()
+                esperando = vista?.takeIf { !it.enPanel }?.accion?.que
                 return
             }
             val o = (servidores as? Resource.Success)?.value?.firstOrNull { optionKeyOf(it) == r.clave } ?: return
@@ -675,7 +719,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         val aqui = modelo.selectedSeasonIndex.value ?: 0
         Hoja(a, "Elegir temporada", t.mapIndexed { i, (n, s) ->
             Hoja.Opcion(n?.let { texto(it) }?.takeIf { it.isNotEmpty() } ?: "Temporada $s", marcada = i == aqui) {
-                estado.deEpisodio = null
+                aLaLista()
                 modelo.changeSeason(s)
                 vista?.postDelayed({ vista?.lado(true) }, 120L)
             }
@@ -688,6 +732,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         val aqui = modelo.selectedDubStatusIndex.value ?: 0
         Hoja(a, "Versión", t.mapIndexed { i, (n, s) ->
             Hoja.Opcion(version(s).replaceFirstChar { it.uppercase() }.ifEmpty { texto(n) }, marcada = i == aqui) {
+                aLaLista()
                 modelo.changeDubStatus(s)
             }
         }, aqui).muestra()
@@ -698,7 +743,10 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         val t = modelo.rangeSelections.value.orEmpty()
         val aqui = modelo.selectedRangeIndex.value ?: 0
         Hoja(a, "Episodios", t.mapIndexed { i, (_, r) ->
-            Hoja.Opcion("Del ${tramo(r).replace(" a ", " al ")}", marcada = i == aqui) { modelo.changeRange(r) }
+            Hoja.Opcion("Del ${tramo(r).replace(" a ", " al ")}", marcada = i == aqui) {
+                aLaLista()
+                modelo.changeRange(r)
+            }
         }, aqui).muestra()
     }
 
@@ -736,7 +784,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
             l += Hoja.Opcion(if (f) "Quitar de favoritas" else "Marcar como favorita") { modelo.toggleFavoriteStatus(context) }
         }
         l += Hoja.Opcion("Cómo vas", estadoEnPalabras()) { estados() }
-        (peli ?: porVer())?.let { e ->
+        (peli ?: estado.deEpisodio ?: porVer())?.let { e ->
             l += Hoja.Opcion("Descargas y reproducción", if (peli == null && e.episode > 0) "episodio ${e.episode}" else "") {
                 modelo.handleAction(EpisodeClickEvent(ACTION_SHOW_OPTIONS, e))
             }
@@ -768,8 +816,6 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         private const val AVANCE = "avance"
         private const val TEMPORADA = "temporada"
 
-        /** «Capítulo 01», «Episodio 3», «1x04»: no es un nombre. */
-        private val SUELTO = Regex("(episodio|capitulo|episode|cap|ep|e|t ?\\d+ e|\\d+ ?x) ?\\d+")
         private const val AUDIO = "audio"
         private const val TRAMO = "tramo"
         private const val OTRA = "otra"

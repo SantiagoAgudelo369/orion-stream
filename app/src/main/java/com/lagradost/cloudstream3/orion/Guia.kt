@@ -609,6 +609,31 @@ internal object Guia {
         return l.filter { it.isNotBlank() && legible(it) }.distinctBy { Frases.normal(it) }
     }
 
+    /**
+     * Si con ese nombre no se puede confundir con otra: ninguna de las que se llaman igual (y son de ese
+     * [anio], cuando se sabe) es conocida al lado de ella.
+     */
+    suspend fun unica(o: Obra, anio: Int?): Boolean = try {
+        val nombres = listOf(o.titulo, o.original).filter { it.isNotBlank() && legible(it) }.distinctBy { Frases.normal(it) }
+        val suyos = nombres.map { Frases.normal(it) }
+        val halladas = withContext(Dispatchers.IO) {
+            nombres.flatMap { q ->
+                pide(redYa, "search/${o.tipo}", "query" to q.take(100), "include_adult" to "false")
+                    .optJSONArray("results").objetos().mapNotNull { basica(it, o.tipo) }
+            }
+        }
+        val votos = maxOf(o.votos, halladas.firstOrNull { it.id == o.id }?.votos ?: 0)
+        halladas.none { x ->
+            x.id != o.id && (anio == null || x.anio == anio) && x.votos * 10 > votos &&
+                listOf(x.titulo, x.original).any { Frases.normal(it) in suyos }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        logError(e)
+        true
+    }
+
     /** Una ficha guardada en el equipo, para cuando la aplicación vuelve de estar cerrada. */
     fun guardada(clave: String): Obra? = fichas[clave] ?: leeFicha(clave)
 

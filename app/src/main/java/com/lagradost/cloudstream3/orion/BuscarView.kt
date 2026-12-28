@@ -61,6 +61,12 @@ internal class BuscarView(c: Context) : Escenario(c) {
         pideFotos()
     }
 
+    /** Mientras se estaba en otra aplicación, el equipo pudo botar las fotos. */
+    override fun onWindowVisibilityChanged(v: Int) {
+        super.onWindowVisibilityChanged(v)
+        if (v == VISIBLE) pideFotos()
+    }
+
     override fun onDetachedFromWindow() {
         Fotos.calla(oreja)
         Fotos.suelta(this)
@@ -129,7 +135,7 @@ internal class BuscarView(c: Context) : Escenario(c) {
             return true
         }
         if (dx > 0 && (c == COLS - 1 || i == BORRAR)) {
-            if (repite || m.tarjetas.isEmpty()) return true
+            if (repite || m.tarjetas.isEmpty() || m.viejas) return true
             pasaA(Zona.RESULTADOS)
             return hecho(SoundEffectConstants.NAVIGATION_RIGHT)
         }
@@ -164,7 +170,7 @@ internal class BuscarView(c: Context) : Escenario(c) {
             Zona.TECLAS -> return mueveTecla(dx, dy, repite)
             Zona.LADO -> when {
                 dx < 0 -> if (!repite) manos?.menu()
-                dx > 0 -> if (m.tarjetas.isNotEmpty()) {
+                dx > 0 -> if (m.tarjetas.isNotEmpty() && !m.viejas) {
                     pasaA(Zona.RESULTADOS)
                     return hecho(SoundEffectConstants.NAVIGATION_RIGHT)
                 }

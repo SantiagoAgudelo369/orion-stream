@@ -670,12 +670,15 @@ class PlayerView @JvmOverloads constructor(
     @MainThread
     fun playerError(exception: Throwable) {
         fun showErrorToast(message: String) {
+            // Chispa: en el televisor se dice qué pasó y qué sigue. El detalle técnico queda en el registro.
+            val tele = isLayout(TV or EMULATOR)
             if (callbacks?.hasNextMirror() == true) {
-                showToast(message, Toast.LENGTH_SHORT)
+                showToast(if (tele) context.getString(R.string.orion_rep_otro_servidor) else message, Toast.LENGTH_SHORT)
                 callbacks?.nextMirror()
             } else {
                 showToast(
-                    context.getString(R.string.no_links_found_toast) + "\n" + message,
+                    if (tele) context.getString(R.string.orion_rep_sin_servidor)
+                    else context.getString(R.string.no_links_found_toast) + "\n" + message,
                     Toast.LENGTH_LONG
                 )
                 (context as? FragmentActivity)?.popCurrentPage()
