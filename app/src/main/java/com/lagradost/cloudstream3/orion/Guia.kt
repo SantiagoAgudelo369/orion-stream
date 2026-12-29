@@ -783,6 +783,8 @@ internal object Guia {
 
     /** Pide solo lo que ya toca renovar. Cada fila entra apenas llega; ninguna espera a otra. */
     suspend fun renueva(): Unit = withContext(Dispatchers.IO) {
+        // Antes de leer lo guardado todo parece faltar y se bajaría completo otra vez en cada arranque.
+        if (abrir.withLock { raiz } == null) return@withContext
         if (!renovar.tryLock()) return@withContext
         try {
             val ahora = System.currentTimeMillis()

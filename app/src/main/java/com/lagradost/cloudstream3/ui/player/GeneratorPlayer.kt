@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.player
 
+import android.os.SystemClock
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Dialog
@@ -72,6 +73,9 @@ import com.lagradost.cloudstream3.isLiveStream
 import com.lagradost.cloudstream3.isMovieType
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.orion.TodosLosSitios
+import com.lagradost.cloudstream3.orion.Sitios
+import com.lagradost.cloudstream3.orion.Idiomas
 import com.lagradost.cloudstream3.orion.Episodios
 import com.lagradost.cloudstream3.orion.Frases
 import com.lagradost.cloudstream3.orion.Internet
@@ -155,6 +159,16 @@ class GeneratorPlayer : FullScreenPlayer() {
     companion object {
         /** Episodio que la ficha pidió ver desde el principio. Se usa una vez y no borra el minuto guardado. */
         @Volatile var desdeCero: Int? = null
+
+        /** Orión: lo más que se espera a que algún sitio conteste en latino antes de abrir en otro idioma. */
+        private const val ESPERA_LATINO = 20_000L
+        private const val ESPERA_OTRO = 9_000L
+
+        /** Con tantos de repuesto en el idioma que es, los demás sitios pueden esperar: el televisor se dedica a la película. */
+        private const val REPUESTOS = 2
+
+        /** Si el latino aparece en los primeros minutos se cambia solo; después solo se avisa. */
+        private const val CAMBIA_SOLO = 150_000L
 
         const val NOTIFICATION_ID = 2326
         const val CHANNEL_ID = 7340
@@ -240,6 +254,9 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     override fun onTracksInfoChanged() {
         val tracks = player.getVideoTracks()
+        Log.d("ChispaPlayer", "sonido: " + tracks.allAudioTracks.joinToString { p ->
+            "${p.language}/${p.label}" + if (p.id == tracks.currentAudioTrack?.id && p.formatIndex == tracks.currentAudioTrack?.formatIndex) " (suena)" else ""
+        })
         playerBinding?.playerTracksBtt?.isVisible =
             tracks.allVideoTracks.size > 1 || tracks.allAudioTracks.size > 1
         // Chispa: el botón dice lo que se va a encontrar adentro.
@@ -254,6 +271,12 @@ class GeneratorPlayer : FullScreenPlayer() {
         // Otherwise, it may give some users audio track init failed!
         if (tracks.allAudioTracks.any { it.language == preferredAudioTrackLanguage }) {
             player.setPreferredAudioTrack(preferredAudioTrackLanguage)
+        } else if (preferredAudioTrackLanguage == null && Idiomas.escogido == null) {
+            // Orión: el video trae varios doblajes y nadie ha escogido ninguno: suena el latino.
+            Idiomas.mejorPista(tracks.allAudioTracks, tracks.currentAudioTrack)?.let { p ->
+                player.setPreferredAudioTrack(p.language, p.id, p.formatIndex)
+                preferredAudioTrackLanguage = null
+            }
         }
         updatePlayerInfo()
 
@@ -317,8 +340,123 @@ class GeneratorPlayer : FullScreenPlayer() {
     /** Plays the source picked by the user, who keeps it even if it is known to have no sound. */
     private fun loadPickedLink(link: VideoLink) {
         soundSearchStart = null
+        abrioSinLatino = 0L
+        prefiere(link.first?.let(Idiomas::de))
         loadLink(link, true)
     }
+
+    // ── Orión: el latino primero ───────────────────────────────────────────────────────────────
+    private val todos: TodosLosSitios?
+        get() = if (::viewModel.isInitialized) viewModel.generator as? TodosLosSitios else null
+
+    /** El servidor que se escogió a mano en la ficha, si es para lo que se está abriendo y no ha fallado. */
+    private val escogida get() = if (yaEsperoOtro) null else todos?.elegidaPara(viewModel.state.generatorState?.id)
+
+    private var arranque: Job? = null
+    private var limite: Job? = null
+
+    /** Para cuál de las cargas es la cuenta. */
+    private var cuentaDe = -1
+
+    /** Ya se esperó lo suficiente: arranca con lo que haya. */
+    private var yaEspero = false
+
+    /** Cuándo abrió con otro idioma porque el latino no aparecía; 0 = no pasó. */
+    private var abrioSinLatino = 0L
+
+    /** Lo que se escoge a mano también vale para el episodio que sigue. El latino no hace falta recordarlo. */
+    private fun prefiere(idioma: String?) {
+        Idiomas.escogido = idioma?.takeIf { it != Idiomas.LATINO }
+        viewModel.state.clearSortedLinksCache()
+    }
+
+    /** Desde que se oprime Ver, lo más que se espera a que aparezca uno en latino. */
+    private fun cuentaParaArrancar(cuanto: Long = ESPERA_LATINO) {
+        arranque?.cancel()
+        arranque = null
+        limite?.cancel()
+        yaEspero = false
+        cuentaDe = viewModel.state.instance
+        if (todos == null) return
+        cuentaLoQueBusca()
+        limite = viewLifecycleOwner.lifecycleScope.launch {
+            delay(cuanto)
+            yaEspero = true
+            miraSiArranca()
+        }
+        // Lo que encontró la ficha llega de una vez, y puede haber llegado antes que este aviso.
+        miraSiArranca()
+    }
+
+    private fun porProbar(): List<DisplayLink> = viewModel.state.let { s ->
+        s.sortLinks(currentQualityProfile).filter { it.shouldUseLink && it.link !in s.erroredLinks }
+    }
+
+    private fun miraSiArranca() {
+        // Los enlaces pueden llegar antes que el aviso de que se empezó a buscar: ese aviso cierra lo que haya abierto.
+        if (todos == null || isPlayerActive.get() || cuentaDe != viewModel.state.instance) return
+        cuentaLoQueBusca()
+        val e = escogida
+        val hay = if (e != null) viewModel.state.links.any { it.first?.url == e.link.url || linkIdentityKey(it.first) == preferredLinkUrl }
+        else porProbar().firstOrNull()?.let { yaEspero || Idiomas.esElQueQueria(it.link.first) } == true
+        if (!hay || arranque?.isActive == true) return
+        // Un momento más, por si el mismo sitio trae uno de mejor calidad.
+        arranque = viewLifecycleOwner.lifecycleScope.launch {
+            if (e == null && !yaEspero) delay(900L)
+            startPlayer()
+        }
+    }
+
+    /** En la pantalla de espera: qué se está buscando y con qué se puede empezar ya. */
+    private fun cuentaLoQueBusca() {
+        val texto = binding?.root?.findViewById<TextView>(R.id.orion_rep_buscando) ?: return
+        if (todos == null || isPlayerActive.get()) {
+            texto.isVisible = false
+            return
+        }
+        val quiere = Idiomas.escogido?.let { Idiomas.dicho(it) } ?: "en latino"
+        val mejor = porProbar().firstOrNull()?.link?.first
+        texto.isVisible = true
+        texto.text = if (escogida != null) "Abriendo el servidor que escogiste" else "Buscando $quiere"
+        binding?.overlayLoadingSkipButton?.apply {
+            val sale = mejor != null && escogida == null && !Idiomas.esElQueQueria(mejor)
+            val nuevo = sale && !isVisible
+            isVisible = sale
+            if (mejor != null) text = Idiomas.de(mejor)?.let { "Ver ya ${Idiomas.dicho(it)}" } ?: "Ver ya la que hay"
+            if (nuevo) requestFocus()
+        }
+    }
+
+    /** Arrancó con otro idioma y el latino apareció después: si apenas empieza, se cambia solo. */
+    private fun miraSiLlegoLatino() {
+        if (isPlayerActive.get() && porProbar().count { Idiomas.esElQueQueria(it.link.first) } > REPUESTOS) todos?.busqueda?.descansa(true)
+        if (abrioSinLatino == 0L || !isPlayerActive.get()) return
+        val mejor = porProbar().firstOrNull { Idiomas.esElQueQueria(it.link.first) } ?: return
+        val hace = SystemClock.elapsedRealtime() - abrioSinLatino
+        abrioSinLatino = 0L
+        if (hace < CAMBIA_SOLO) {
+            showToast("Apareció en latino. Cambiando.", Toast.LENGTH_SHORT)
+            loadLink(mejor.link, true)
+        } else showToast("Ya está en latino: escógela en Servidor y subtítulos.", Toast.LENGTH_LONG)
+    }
+
+    /** El que sonaba falló y todavía hay sitios por contestar: se espera otro igual antes de cambiar de idioma. */
+    private fun esperaOtro(): Boolean {
+        if (todos?.busqueda?.termino != false || yaEsperoOtro) return false
+        yaEsperoOtro = true
+        isPlayerActive.set(false)
+        binding?.playerLoadingOverlay?.isVisible = true
+        cuentaParaArrancar(ESPERA_OTRO)
+        return true
+    }
+
+    private var yaEsperoOtro = false
+
+    /** Cómo se lee cada servidor en la lista: idioma, calidad, sitio y servidor. */
+    private fun comoSeLee(link: ExtractorLink): String? =
+        todos?.busqueda?.opciones()?.firstOrNull { it.link.url == link.url }?.let { o ->
+            listOf(Sitios.idioma(o), Sitios.calidad(o), o.origin, Sitios.servidor(o)).distinct().joinToString(",  ")
+        }
 
     override fun playerStatusChanged() {
         super.playerStatusChanged()
@@ -1239,7 +1377,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                         sourcesArrayAdapter.addAll(filteredLinks.map { displayLink ->
                             val (link, uri) = displayLink.link
                             val name = link?.name ?: uri?.name ?: "NULL"
-                            "$name ${Qualities.getStringByInt(link?.quality)}"
+                            link?.let(::comoSeLee) ?: "$name ${Qualities.getStringByInt(link?.quality)}"
                         })
 
                         providerList.choiceMode = AbsListView.CHOICE_MODE_SINGLE
@@ -1250,6 +1388,8 @@ class GeneratorPlayer : FullScreenPlayer() {
                         providerList.setOnItemClickListener { _, _, which, _ ->
                             sourceIndex = which
                             providerList.setItemChecked(which, true)
+                            // Orión: con el control remoto, escoger un servidor ya es abrirlo.
+                            if (isLayout(TV or EMULATOR)) binding.applyBtt.performClick()
                         }
 
                         providerList.setOnItemLongClickListener { _, _, position, _ ->
@@ -1284,6 +1424,15 @@ class GeneratorPlayer : FullScreenPlayer() {
                 }
 
                 refreshLinks(currentQualityProfile)
+
+                // Orión: en el televisor la lista abre parada en el que está sonando, no en los ajustes de arriba.
+                if (isLayout(TV or EMULATOR)) {
+                    binding.profilesClickSettings.isFocusable = false
+                    providerList.post {
+                        providerList.requestFocus()
+                        providerList.setSelection(sourceIndex.coerceAtLeast(0))
+                    }
+                }
 
                 sourceDialog.setOnDismissListener {
                     if (shouldDismiss) dismiss()
@@ -1405,6 +1554,8 @@ class GeneratorPlayer : FullScreenPlayer() {
                             profile
                         )
                     )
+                    // Poner el texto lo vuelve a mostrar. En el televisor el orden lo pone el idioma y no hay perfiles.
+                    if (isLayout(TV or EMULATOR)) binding.sourceSettingsBtt.isVisible = false
                 }
                 setProfileName(currentQualityProfile)
 
@@ -1668,6 +1819,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     override fun playerError(exception: Throwable) {
+        todos?.busqueda?.descansa(false)
         currentSelectedLink?.let { link ->
             viewModel.modifyState { this.addError(link) }
         }
@@ -1729,16 +1881,24 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         // Chispa: reproducir EXACTAMENTE el servidor elegido (por clave estable, no por url),
         // esperar si aún no apareció y la carga sigue, y NUNCA sustituirlo en silencio por otro.
+        // Orión: van los servidores de todos los sitios, y dos sitios pueden llamar igual al suyo: manda la dirección.
+        val e = escogida
+        val exacta = if (e == null) -1 else links.indexOfFirst { it.link.first?.url == e.link.url }
         val choice = choosePlayback(
-            keys = links.map { linkIdentityKey(it.link.first) },
-            usable = links.map { it.shouldUseLink },
-            selectedKey = preferredLinkUrl,
+            keys = links.mapIndexed { i, l ->
+                if (exacta >= 0) preferredLinkUrl.takeIf { i == exacta } else linkIdentityKey(l.link.first)
+            },
+            usable = links.map { it.shouldUseLink && (todos == null || it.link !in viewModel.state.erroredLinks) },
+            // Lo que se escogió a mano en la ficha es para ese episodio, no para los que siguen.
+            selectedKey = preferredLinkUrl.takeIf { todos == null || e != null },
             loadingDone = loadingDone,
         )
         val firstAvailableLink = when (choice) {
             is PlaybackChoice.Play -> links[choice.index].link
             PlaybackChoice.Wait -> return
-            PlaybackChoice.ChosenMissing, PlaybackChoice.NoLinks -> null
+            // Los servidores vencen: si el escogido ya no está, se abre el mejor de los que sí contestan.
+            PlaybackChoice.ChosenMissing -> porProbar().firstOrNull()?.link?.takeIf { todos != null }
+            PlaybackChoice.NoLinks -> null
         }
         if (firstAvailableLink == null) {
             // Sin el servidor elegido (o sin enlaces utilizables): solo avisamos al terminar la
@@ -1756,7 +1916,12 @@ class GeneratorPlayer : FullScreenPlayer() {
             "ChispaPlayer",
             "startPlayer chosenSet=${preferredLinkUrl != null} decision=${choice::class.simpleName} playing=${firstAvailableLink.first?.name}"
         )
+        arranque?.cancel()
+        limite?.cancel()
+        abrioSinLatino = if (todos == null || e != null || Idiomas.esElQueQueria(firstAvailableLink.first)) 0L
+        else SystemClock.elapsedRealtime()
         loadLink(firstAvailableLink, false)
+        cuentaLoQueBusca()
         showPlayerMetadata()
     }
 
@@ -1834,6 +1999,8 @@ class GeneratorPlayer : FullScreenPlayer() {
                         it.link !in viewModel.state.erroredLinks
             }
         }
+        // Orión: siguen llegando servidores, así que el que sigue es el mejor de los que no se han probado.
+        if (todos != null) return porProbar().firstOrNull { it.link != currentSelectedLink }
         val currentIndex = links.indexOfFirst { it.link == currentSelectedLink }
         val nextPotentialLink =
             links.withIndex().firstOrNull { it.index > currentIndex && it.value.shouldUseLink }
@@ -1841,11 +2008,12 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     override fun hasNextMirror(): Boolean {
-        return getNextLink() != null
+        return getNextLink() != null || (todos?.busqueda?.termino == false && !yaEsperoOtro)
     }
 
     override fun nextMirror() {
         val nextLink = getNextLink()
+        if (!Idiomas.esElQueQueria(nextLink?.link?.first) && esperaOtro()) return
         if (nextLink == null) {
             noLinksFound()
             return
@@ -1855,6 +2023,8 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     override fun onDestroy() {
+        Idiomas.escogido = null
+        todos?.busqueda?.descansa(false)
         ResultFragment.updateUI()
         currentVerifyLink?.cancel()
         super.onDestroy()
@@ -2623,6 +2793,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             return
         }
         viewModel.attachGenerator(generator, index)
+        if (savedInstanceState == null) prefiere((generator as? TodosLosSitios)?.elegida?.let { Idiomas.de(it.link) })
 
         context?.let { ctx ->
             val settingsManager = PreferenceManager.getDefaultSharedPreferences(ctx)
@@ -2713,6 +2884,9 @@ class GeneratorPlayer : FullScreenPlayer() {
             when (loading) {
                 is Resource.Loading -> {
                     releasePlayer()
+                    yaEsperoOtro = false
+                    abrioSinLatino = 0L
+                    cuentaParaArrancar()
                 }
 
                 is Resource.Success -> {
@@ -2768,6 +2942,8 @@ class GeneratorPlayer : FullScreenPlayer() {
             if (turnVisible && wasGone) {
                 binding.overlayLoadingSkipButton.requestFocus()
             }
+            miraSiArranca()
+            miraSiLlegoLatino()
         }
     }
 }

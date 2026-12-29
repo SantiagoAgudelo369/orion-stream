@@ -142,6 +142,12 @@ internal class Corriente(
     }
 }
 
+/** Primero todo lo de una y después lo de la siguiente. Lo que se repite lo quita [Union]. */
+internal class EnFila(private val de: List<Fuente>, private val solo: (Obra) -> Boolean = { true }) : Fuente {
+    override val fin: Boolean get() = de.all { it.fin }
+    override suspend fun mas(): List<Obra> = de.firstOrNull { !it.fin }?.mas().orEmpty().filter(solo)
+}
+
 /**
  * Lo que la guía tiene sin fecha de estreno.
  *
@@ -498,6 +504,9 @@ internal class Catalogo(
     /** Solo se toca en el hilo de la pantalla. */
     val tarjetas = ArrayList(fijas)
     var foco = 0
+
+    /** Cuándo se trajo la lista con que empieza, si empieza con una. */
+    var traida = 0L
     var alCambiar: (() -> Unit)? = null
     var fallo = false
         private set

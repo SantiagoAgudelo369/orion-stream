@@ -49,9 +49,18 @@ internal class MuroModelo : ViewModel() {
 
     fun catalogo(pantalla: String, p: Pestana, sub: Int): Catalogo {
         val n = p.subs.getOrNull(sub) ?: "$sub"
-        val k = "$pantalla/${p.clave}/$n/${lugar(pantalla).seccion["${p.clave}/$n"] ?: -1}/${p.traida}"
-        if (!p.guarda) return p.crea(sub).also { c -> c.foco = catalogos.put(k, c)?.foco ?: 0 }
-        return catalogos.getOrPut(k) { p.crea(sub) }
+        val k = "$pantalla/${p.clave}/$n/${lugar(pantalla).seccion["${p.clave}/$n"] ?: -1}"
+        val ya = catalogos[k]
+        if (!p.guarda) return p.crea(sub).also { c ->
+            c.foco = ya?.foco ?: 0
+            catalogos[k] = c
+        }
+        // A quien va bajando por las carátulas no se le cambian porque haya llegado una lista más nueva.
+        if (ya != null && (ya.traida == p.traida || ya.foco > 0)) return ya
+        return p.crea(sub).also {
+            it.traida = p.traida
+            catalogos[k] = it
+        }
     }
 
     fun mas(c: Catalogo) = c.mas(viewModelScope)
@@ -73,7 +82,7 @@ internal class MuroModelo : ViewModel() {
         when {
             o != null -> when (clase) {
                 "movie" -> !o.serie && o.clase != "Documental"
-                "tv" -> o.serie && o.clase !in PROGRAMAS && o.clase != "Docuserie"
+                "tv" -> o.serie && o.clase !in PROGRAMAS && o.clase !in APARTE_DE_SERIES
                 "documentary" -> o.clase == "Documental" || o.clase == "Docuserie"
                 "anime" -> o.clase == "Anime"
                 else -> suya == clase
@@ -90,9 +99,15 @@ internal class MuroModelo : ViewModel() {
     private fun todo(
         vararg de: Pair<String, List<Pair<String, String>>>,
         deSitios: ((SearchResponse) -> Boolean)? = null, desde: Int? = null, hasta: Int? = null,
-        orden: List<Pair<String, String>> = POPULAR, pie: ((Tarjeta) -> String)? = QUE_ES
+        orden: List<Pair<String, String>> = POPULAR,
+        /** Lo que va arriba, en ese orden; después sigue todo lo demás. */
+        antes: List<Pair<String, String>> = emptyList(),
+        solo: (Obra) -> Boolean = { true },
+        pie: ((Tarjeta) -> String)? = QUE_ES
     ) = Catalogo(
-        de.map { (tipo, f) -> Corriente(tipo, f + orden, desde, hasta) },
+        de.map { (tipo, f) ->
+            EnFila((antes.map { f + it } + listOf(f)).map { Corriente(tipo, it + orden, desde, hasta) }, solo)
+        },
         if (deSitios != null) rastreo else null, sirve = deSitios ?: { true }, pie = pie
     )
 
@@ -105,41 +120,56 @@ internal class MuroModelo : ViewModel() {
                 todo(cine("without_genres" to "99"), deSitios = de("movie"), orden = CONOCIDAS, pie = { Renglones.pie(it, "Película") })
             },
             Pestana("series", "Series") {
+                // El anime y las novelas tienen su pestaña.
                 todo(
-                    tv("with_type" to "2|4|6", "without_genres" to Guia.NO_SERIE), deSitios = de("tv"),
-                    pie = { Renglones.pie(it, "Serie") }
+                    tv("with_type" to "2|4|6", "without_genres" to "${Guia.NO_SERIE},10766"), deSitios = de("tv"),
+                    solo = { it.clase !in APARTE_DE_SERIES }, pie = { Renglones.pie(it, "Serie") }
                 )
             },
             Pestana("programas", "Programas", subs = VARIOS.map { it.nombre }) { i ->
                 val v = VARIOS[i]
-                if (v.palabras != null) todo(cine("with_keywords" to v.palabras), pie = { Renglones.pie(it, it.obra?.clase.orEmpty()) })
+                if (v.palabras != null) todo(
+                    cine("with_keywords" to v.palabras), antes = IDIOMA, pie = { Renglones.pie(it, it.obra?.clase.orEmpty()) }
+                )
                 // Los que la guía rotula así, y aparte los que solo tienen el género.
                 else todo(
                     tv("with_type" to "${v.forma}"),
                     tv("with_type" to (0..6).filter { it != v.forma }.joinToString("|"), "with_genres" to v.genero.orEmpty()),
-                    pie = { Renglones.pie(it, it.obra?.clase.orEmpty()) }
+                    antes = IDIOMA, pie = { Renglones.pie(it, it.obra?.clase.orEmpty()) }
                 )
             },
             Pestana("anime", "Anime") {
                 val f = arrayOf("with_genres" to "16", "with_original_language" to "ja")
-                todo(cine(*f), tv(*f), deSitios = de("anime"), pie = FORMATO)
+                todo(cine(*f), tv(*f), deSitios = de("anime"), antes = listOf("vote_count.gte" to "300"), pie = FORMATO)
             },
             Pestana("documentales", "Documentales") {
                 todo(
                     cine("with_genres" to "99"), tv("with_genres" to "99"),
-                    tv("with_type" to "0", "without_genres" to "99"), deSitios = de("documentary"), pie = FORMATO
+                    tv("with_type" to "0", "without_genres" to "99"), deSitios = de("documentary"),
+                    antes = listOf("vote_count.gte" to "30"), pie = FORMATO
                 )
             },
             Pestana("infantil", "Infantil") {
-                todo(cine("with_genres" to "10751"), tv("with_genres" to "10762"), deSitios = de("cartoon"), pie = FORMATO)
+                todo(
+                    cine("with_genres" to "10751"), tv("with_genres" to "10762"), deSitios = de("cartoon"),
+                    antes = listOf("vote_count.gte" to "100"), pie = FORMATO
+                )
             },
             Pestana("novelas", "Novelas") {
-                todo(tv("with_genres" to "10766"), deSitios = { it.type == TvType.AsianDrama }, pie = { Renglones.pie(it, "Novela") })
+                todo(
+                    tv("with_genres" to "10766"),
+                    deSitios = { it.type == TvType.AsianDrama || Guia.conocida(it)?.clase == "Novela" },
+                    antes = IDIOMA.take(1), pie = { Renglones.pie(it, "Novela") }
+                )
             },
             Pestana("genero", "Género", subs = GENEROS.map { it.nombre }) { i ->
                 val g = GENEROS[i]
                 fun f(v: String) = if (v.startsWith("k")) "with_keywords" to v.drop(1) else "with_genres" to v
-                todo(*listOfNotNull(g.cine?.let { cine(f(it)) }, g.tv?.let { tv(f(it)) }).toTypedArray())
+                todo(
+                    *listOfNotNull(g.cine?.let { cine(f(it)) }, g.tv?.let { tv(f(it)) }).toTypedArray(),
+                    // Los que solo son de televisión arrancaban con programas coreanos y chinos.
+                    antes = if (g.cine == null) IDIOMA else emptyList()
+                )
             },
             Pestana("anio", "Año", subs = anios.map { "$it" } + "Antes de 1900" + "Sin fecha") { i ->
                 val a = anios.getOrNull(i)
@@ -261,6 +291,10 @@ internal class MuroModelo : ViewModel() {
         val FORMATO: (Tarjeta) -> String = { it.obra?.formato ?: Renglones.clase(it, true) }
 
         val PROGRAMAS = setOf("Programa", "Noticias")
+        val APARTE_DE_SERIES = setOf("Docuserie", "Anime", "Novela")
+
+        /** Primero lo hablado en español y después lo que viene en inglés. */
+        val IDIOMA = listOf("with_original_language" to "es", "with_original_language" to "en")
         val VARIOS = listOf(
             Varios("Concursos y realities", 3, "10764"), Varios("Entrevistas", 5, "10767"), Varios("Noticias", 1, "10763"),
             Varios("Conciertos", palabras = "156205|318730"), Varios("Humor", palabras = "9716"),

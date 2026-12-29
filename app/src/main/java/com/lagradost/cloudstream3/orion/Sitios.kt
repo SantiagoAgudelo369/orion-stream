@@ -1,15 +1,14 @@
 package com.lagradost.cloudstream3.orion
 
 import com.lagradost.cloudstream3.ui.result.FichaServerOption
-import com.lagradost.cloudstream3.ui.result.languageHint
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
 
 /** Cómo se lee en español lo que cada sitio dice de sus servidores. No inventa: lo que no consta, no se dice. */
 internal object Sitios {
-    fun idioma(o: FichaServerOption): String = when (val i = languageHint(o.link)) {
+    fun idioma(o: FichaServerOption): String = when (val i = Idiomas.de(o.link)) {
         null -> if (o.link.audioTracks.size > 1) "${o.link.audioTracks.size} idiomas" else "Idioma sin dato"
-        "Subtitulado", "VOSE" -> "Subtitulada"
+        "Subtitulado" -> "Subtitulada"
         "Dual" -> "Dos idiomas"
         else -> i
     }

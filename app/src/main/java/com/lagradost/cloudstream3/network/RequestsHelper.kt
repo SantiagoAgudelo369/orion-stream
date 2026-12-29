@@ -5,6 +5,7 @@ import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.mvvm.safe
+import com.lagradost.cloudstream3.orion.Idiomas
 import com.lagradost.nicehttp.Requests
 import com.lagradost.nicehttp.ignoreAllSSLErrors
 import okhttp3.Cache
@@ -51,6 +52,8 @@ fun buildDefaultClient(context: Context, ignoreSSL: Boolean = false): OkHttpClie
                 throw IOException(t)
             }
         }
+        // Mientras se buscan servidores, la página de cada sitio dice en qué idioma está cada uno.
+        .addInterceptor(Idiomas.oido)
         .followRedirects(true)
         .followSslRedirects(true)
         .apply {

@@ -43,7 +43,7 @@
 
             android:layout_width="wrap_content"
             android:layout_gravity="center"
-            android:layout_marginTop="70dp"
+            android:layout_marginTop="92dp"
             android:clickable="true"
             android:focusable="true"
             android:focusableInTouchMode="true"
@@ -53,6 +53,22 @@
 
             android:visibility="gone"
             app:icon="@drawable/ic_baseline_skip_next_24"
+            tools:visibility="visible" />
+
+        <!-- Orión: qué se está buscando mientras contestan los sitios. -->
+        <TextView
+            android:id="@+id/orion_rep_buscando"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_marginBottom="64dp"
+            android:fontFamily="@font/redhattext_500"
+            android:includeFontPadding="false"
+            android:textColor="#F4F4F2"
+            android:textSize="22dp"
+            android:visibility="gone"
+            tools:ignore="SpUsage"
+            tools:text="Buscando en latino"
             tools:visibility="visible" />
 
         <ProgressBar

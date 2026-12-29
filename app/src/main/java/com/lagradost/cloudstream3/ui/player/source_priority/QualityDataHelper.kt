@@ -7,6 +7,7 @@ import com.lagradost.cloudstream3.CloudStreamApp.Companion.removeKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.debugAssert
+import com.lagradost.cloudstream3.orion.Servidores
 import com.lagradost.cloudstream3.utils.UiText
 import com.lagradost.cloudstream3.utils.txt
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
@@ -247,7 +248,8 @@ object QualityDataHelper {
     ): Int {
         val qualityPriority = getQualityPriority(
             qualityProfile,
-            closestQuality(linkData?.quality)
+            // Orión: una lista que se adapta al internet no dice calidad, y compite como una de 720.
+            closestQuality(linkData?.let(Servidores::calidad)?.takeIf { it > 0 } ?: linkData?.quality)
         )
         val sourcePriority = getSourcePriority(qualityProfile, linkData?.source)
 

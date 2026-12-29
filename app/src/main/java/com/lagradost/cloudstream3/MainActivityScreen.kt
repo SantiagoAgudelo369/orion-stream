@@ -64,7 +64,8 @@ object MainActivityScreen : Screen {
                 remoteContentType = APK_CONTENT_TYPE,
                 versionName = BuildConfig.VERSION_NAME,
                 isPrerelease = BuildConfig.FLAVOR == "prerelease",
-                isDebug = BuildConfig.DEBUG,
+                // Orión: CloudStream's releases would not update this app, so they are never offered.
+                isDebug = true,
                 buildSha = activity.currentCommitHash(),
                 settings = settings,
                 updater = ApkUpdater,

@@ -69,7 +69,7 @@ internal object Donde {
      * El mismo año abre de una. Con un año de diferencia, o sin año, solo si no hay otra obra que se llame
      * igual: «The Killer» de 2023 y la de 2024 son dos películas.
      */
-    private suspend fun enSitio(
+    suspend fun enSitio(
         api: MainAPI, obra: Obra, consultas: List<String>, alias: Set<String>,
         unica: suspend (Int?) -> Boolean, contesto: () -> Unit
     ): SearchResponse? {

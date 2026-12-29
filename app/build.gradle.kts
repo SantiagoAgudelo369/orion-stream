@@ -153,7 +153,9 @@ android {
             )
         }
         debug {
-            isDebuggable = true
+            // Orión: Android no compila para el aparato lo que viene marcado como «de prueba», y en un televisor de dos
+            // núcleos eso deja todo entre dos y tres veces más lento. Para poder leer sus datos por cable: -Porion.depurable
+            isDebuggable = providers.gradleProperty("orion.depurable").isPresent
             applicationIdSuffix = ".debug"
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -192,7 +194,9 @@ android {
             // entrega 12 (reproductor y ajustes con el mismo diseño, espera y sigue sola si se cae el internet, y Explorar con lo que no tiene fecha) = 30000014.
             // entrega 13 (el idioma de cada servidor se reconoce cuando el sitio lo escribe LAT, ESP o SUB) = 30000015.
             // entrega 14 (cada título dice qué es: serie, programa, documental…; Inicio abre con lo nuevo y «Lo nuevo» dice desde cuándo) = 30000016.
-            versionCode = 30000016
+            // 14.1 (al volver de una película el muro queda donde iba, y las listas guardadas no se bajan otra vez en cada arranque) = 30000017.
+            // entrega 15 (el latino primero: se juntan los servidores de todos los sitios, el idioma se lee en la página de cada uno y Ver espera al latino; y el botón Pantalla quita las franjas negras que vienen en el video) = 30000018.
+            versionCode = 30000018
         }
     }
 

@@ -17,7 +17,7 @@ class IdiomaDelServidorTest {
     @Test
     fun `las abreviaturas del sitio se leen como idioma y el servidor sale de los corchetes`() {
         assertEquals("Latino | Voe", fila("LAT [Voe]"))
-        assertEquals("Español | Voe", fila("ESP [Voe]"))
+        assertEquals("Castellano | Voe", fila("ESP [Voe]"))
         assertEquals("Subtitulada | Filemoon", fila("SUB [Filemoon]"))
         assertEquals("Latino | StreamWish", fila("StreamWish_LAT_1080p"))
         assertEquals("Castellano | Doodstream", fila("Doodstream CAST"))

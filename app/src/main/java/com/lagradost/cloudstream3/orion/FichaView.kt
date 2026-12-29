@@ -281,11 +281,13 @@ internal class FichaView @JvmOverloads constructor(c: Context, a: AttributeSet? 
     }
 
     fun panel(p: Panel, foco: String? = null, salta: Boolean = false) {
-        val k = foco ?: renglon?.clave
+        // Los servidores entran a medida que contestan y el latino sube al primer puesto: si nadie está en la lista, se
+        // muestra desde arriba; si alguien está, el foco sigue en el mismo servidor.
+        val k = foco ?: renglon?.clave?.takeIf { enPanel || p.clase != Panel.Clase.SITIOS }
         val otro = der.panel?.titulo != p.titulo || der.panel?.clase != p.clase
         der.panel = p
         val n = p.renglones.indexOfFirst { it.clave == k }
-        der.i = if (n >= 0) n else if (otro) 0 else der.i.coerceIn(0, max(0, p.renglones.lastIndex))
+        der.i = if (n >= 0) n else if (otro || k == null) 0 else der.i.coerceIn(0, max(0, p.renglones.lastIndex))
         if (p.renglones.isEmpty() && enPanel) lado(false)
         if (otro || salta) der.salta()
         nombra()

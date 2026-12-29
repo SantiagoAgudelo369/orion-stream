@@ -83,11 +83,14 @@ object InAppUpdater {
         @JsonProperty("updateNodeId") @SerialName("updateNodeId") val updateNodeId: String?,
     )
 
+    private const val ORION = true
+
     private suspend fun Activity.getAppUpdate(installPrerelease: Boolean): Update {
         return try {
             when {
                 // No updates on debug version
-                BuildConfig.DEBUG -> Update(false, null, null, null, null)
+                // Orión: the releases of CloudStream are another app, they would not update this one
+                ORION || BuildConfig.DEBUG -> Update(false, null, null, null, null)
                 BuildConfig.FLAVOR == "prerelease" || installPrerelease -> getPreReleaseUpdate()
                 else -> getReleaseUpdate()
             }

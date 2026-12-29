@@ -346,6 +346,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.Uuid
 import kotlin.uuid.toJavaUuid
 import kotlin.uuid.toKotlinUuid
+import kotlin.concurrent.Volatile
 
 /**
  * For use in the ConcatenatingMediaSource.
@@ -925,6 +926,13 @@ suspend fun loadExtractor(
 
 
 /**
+ * Told which embed page every extracted link came out of, before the link is delivered. Sites say the language of
+ * each embed, and the extractor that opens it does not know it.
+ */
+@Volatile
+var extractorLinkObserver: ((embedUrl: String, link: ExtractorLink) -> Unit)? = null
+
+/**
  * Tries to load the appropriate extractor based on link, returns true if any extractor is loaded.
  * */
 @Throws(CancellationException::class)
@@ -937,6 +945,11 @@ suspend fun loadExtractor(
     // Ensure this coroutine has not timed out
     coroutineScope { ensureActive() }
 
+    val deliver: (ExtractorLink) -> Unit = { link ->
+        extractorLinkObserver?.invoke(url, link)
+        callback(link)
+    }
+
     val currentUrl = unshortenLinkSafe(url)
     val compareUrl = currentUrl.lowercase().replace(schemaStripRegex, "")
 
@@ -945,7 +958,7 @@ suspend fun loadExtractor(
         val extractor = extractorApis[index]
         if (compareUrl.startsWith(extractor.mainUrl.replace(schemaStripRegex, ""))) {
             try {
-                extractor.getUrl(currentUrl, referer, subtitleCallback, callback)
+                extractor.getUrl(currentUrl, referer, subtitleCallback, deliver)
             } catch (e: Exception) {
                 logError(e)
                 // Rethrow if we have timed out
@@ -966,7 +979,7 @@ suspend fun loadExtractor(
             ) > 80
         ) {
             try {
-                extractor.getUrl(currentUrl, referer, subtitleCallback, callback)
+                extractor.getUrl(currentUrl, referer, subtitleCallback, deliver)
             } catch (e: Exception) {
                 logError(e)
                 // Rethrow if we have timed out

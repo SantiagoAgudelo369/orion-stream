@@ -14,6 +14,9 @@
     <string name="orion_rep_sonido_calidad" translatable="false">Sonido y calidad</string>
     <string name="orion_rep_servidor" translatable="false">Servidor y subtítulos</string>
     <string name="orion_rep_pantalla" translatable="false">Pantalla</string>
+    <string name="orion_rep_pantalla_estirada" translatable="false">Pantalla estirada</string>
+    <string name="orion_rep_pantalla_acercada" translatable="false">Pantalla acercada</string>
+    <string name="orion_rep_ya_llena" translatable="false">Esta imagen ya llena la pantalla.</string>
     <string name="orion_rep_saltar_intro" translatable="false">Saltar intro</string>
     <string name="orion_rep_desde_el_principio" translatable="false">Desde el principio</string>
 

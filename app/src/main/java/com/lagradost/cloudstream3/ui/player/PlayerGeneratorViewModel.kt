@@ -10,6 +10,9 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.launchSafe
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safeApiCall
+import com.lagradost.cloudstream3.orion.Idiomas
+import com.lagradost.cloudstream3.orion.Servidores
+import com.lagradost.cloudstream3.orion.TodosLosSitios
 import com.lagradost.cloudstream3.ui.player.source_priority.ProfileSettings
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper.getLinkPriority
@@ -109,10 +112,11 @@ data class VideoState(
         return links.map { link ->
             // negative because we want to sort highest quality first
             link.toDisplayLink(qualityProfile, hideNegativeSources, hideErrorSources)
-        }.sortedBy {
-            // negative because we want to sort highest quality first
-            -it.priority
-        }.also { value -> sortedLinks[qualityProfile] = value }
+        }.sortedWith(
+            // Orión: primero el idioma (el latino siempre que exista) y después la calidad.
+            // Negative because we want to sort highest quality first.
+            compareBy({ Idiomas.gusto(it.link.first) }, { -it.priority }, { -(it.link.first?.let(Servidores::calidad) ?: 0) })
+        ).also { value -> sortedLinks[qualityProfile] = value }
     }
 
     @Contract(pure = true)
@@ -397,7 +401,7 @@ class PlayerGeneratorViewModel : ViewModel() {
                         meta = gen.videos.getOrNull(index),
                         nextMeta = gen.videos.getOrNull(index + 1),
                         id = gen.getId(index),
-                        response = (gen as? RepoLinkGenerator)?.page,
+                        response = (gen as? RepoLinkGenerator)?.page ?: (gen as? TodosLosSitios)?.page,
                         index = index,
                         allMeta = gen.videos
                     )

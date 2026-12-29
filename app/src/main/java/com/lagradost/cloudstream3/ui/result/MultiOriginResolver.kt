@@ -53,28 +53,48 @@ fun optionKeyOf(option: FichaServerOption): String =
 /**
  * Pistas de idioma que algunos proveedores ponen en el nombre del enlace (idioma "si consta"), en orden: «Sub Español»
  * es una subtitulada. [whole] vale también pegado a otra palabra, como «LatinoHD». [short] solo como palabra suelta:
- * «LAT [Voe]» dice latino; «Latitude» y «cuevana.lat» no dicen nada.
+ * «LAT [Voe]» dice latino; «Latitude» y «cuevana.lat» no dicen nada. Los reproductores compartidos usan LAT, ESP y SUB,
+ * y ellos mismos dicen que ESP es el castellano.
  */
-private class LanguageClue(val label: String, whole: String, short: String? = null) {
+private class LanguageClue(val label: String, whole: String, short: String? = null, labels: String? = short) {
     private val pegado = Regex(whole)
-    private val suelto = Regex("""(?<![\p{L}.])(?:${listOfNotNull(whole, short).joinToString("|")})(?!\p{L})""")
+    private val suelto = palabra(whole, short)
+    private val rotulo = palabra(whole, labels)
+    private fun palabra(vararg formas: String?) =
+        Regex("""(?<![\p{L}.])(?:${formas.filterNotNull().joinToString("|")})(?!\p{L})""")
+
     fun isIn(text: String, loose: Boolean) = (loose && pegado.containsMatchIn(text)) || suelto.containsMatchIn(text)
+
+    /** En una página suelta «es», «vos» o «cast» son palabras cualquiera, no un idioma. */
+    fun isInLabel(text: String) = rotulo.containsMatchIn(text)
 }
 
 private val LANGUAGE_CLUES = listOf(
-    LanguageClue("Castellano", "castellano", "cast?|es[-_]es"),
-    LanguageClue("Latino", "latino", "lat|mx|es[-_](?:mx|la|419)"),
-    LanguageClue("Subtitulado", "subtitulad[oa]s?", "subs?|vos"),
-    LanguageClue("VOSE", "vose"),
-    LanguageClue("Español", "español|espanol", "esp?"),
+    LanguageClue("Castellano", "castellano|españa", "cast?|esp|es[-_]es", "cas|esp|es[-_]es"),
+    LanguageClue("Latino", "latino", "lat|latam|mx|es[-_](?:mx|la|419)"),
+    LanguageClue("Subtitulado", "subtitulad[oa]s?", "subs?|vose?|jap|kor", "subs?|vose|jap|kor"),
+    LanguageClue("Español", "español|espanol", "es", null),
     LanguageClue("Dual", "dual"),
-    LanguageClue("Inglés", "english|inglés|ingles", "eng|ing"),
+    LanguageClue("Inglés", "english|inglés|ingles", "eng|ing", "eng"),
 )
 
 /** El idioma que dice un texto, o null. [loose]: también vale pegado a otra palabra. */
 internal fun languageOf(text: String, loose: Boolean): String? {
     val t = text.lowercase()
     return LANGUAGE_CLUES.firstOrNull { it.isIn(t, loose) }?.label
+}
+
+/**
+ * Todos los idiomas que nombra una etiqueta corta de una página: «Latino, Castellano» son dos; «Español Latino»,
+ * «Español Subtitulado» y «Dual Latino» son uno.
+ */
+internal fun languagesIn(text: String): Set<String> {
+    val t = text.lowercase()
+    val all = LANGUAGE_CLUES.filter { it.isInLabel(t) }.mapTo(LinkedHashSet()) { it.label }
+    if (all.any { it == "Latino" || it == "Castellano" || it == "Subtitulado" }) all -= "Español"
+    if ("Subtitulado" in all) all -= "Inglés"
+    if ("Latino" in all) all -= "Dual"
+    return all
 }
 
 /**

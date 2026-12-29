@@ -46,8 +46,6 @@ import com.lagradost.cloudstream3.ui.result.callback
 import com.lagradost.cloudstream3.ui.result.getOptions
 import com.lagradost.cloudstream3.ui.result.getTitle
 import com.lagradost.cloudstream3.ui.result.getWatchProgress
-import com.lagradost.cloudstream3.ui.result.languageHint
-import com.lagradost.cloudstream3.ui.result.optionKeyOf
 import com.lagradost.cloudstream3.utils.AppContextUtils.filterVideoProviders
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadCache
@@ -56,8 +54,6 @@ import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPres
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.ExtractorLink
-import com.lagradost.cloudstream3.utils.ExtractorLinkType
-import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
@@ -85,7 +81,6 @@ internal class FichaEstado : ViewModel() {
     /** Algún sitio no contestó, así que «no está» no se puede asegurar. */
     var faltaron = false
     var vista = ""
-    var orden: List<String> = emptyList()
     var busqueda: Job? = null
 }
 
@@ -180,6 +175,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         fallo = null
         // El arranque directo vale una sola vez: repetirlo abría dos reproductores, uno encima del otro.
         val arranque = d.start.takeIf { d.restart || !modelo.hasLoaded() }
+        modelo.obra = estado.obra
         cargando = modelo.load(activity, estado.url, estado.sitio, d.showFillers, d.dubStatus, arranque)
     }
 
@@ -271,7 +267,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
             val o = estado.obra ?: pagina?.let { reconoce(it) } ?: return@launch
             val antes = peli
             estado.obra = Guia.conFoto(c, o)
-            if (antes == null) peli?.let { modelo.resolveFichaServers(it) }
+            if (antes == null) peli?.let { pideServidores(it) }
             pinta()
             nombraEpisodios()
             estado.obra = Guia.conGente(estado.obra ?: return@launch)
@@ -328,7 +324,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         observeNullable(modelo.movie) { r ->
             suelta = (r as? Resource.Success)?.value?.second
             suelta?.let {
-                modelo.resolveFichaServers(it)
+                pideServidores(it)
                 if (estado.verAlHallar) {
                     estado.verAlHallar = false
                     ver(it)
@@ -338,7 +334,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         }
         observeNullable(modelo.episodes) { r ->
             episodios = (r as? Resource.Success)?.value.orEmpty()
-            if (suelta == null) peli?.let { modelo.resolveFichaServers(it) }
+            if (suelta == null) peli?.let { pideServidores(it) }
             nombraEpisodios()
             if (episodios.isNotEmpty() && estado.verAlHallar) {
                 estado.verAlHallar = false
@@ -525,7 +521,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
             if (s != null) {
                 l += Accion(VER, "Seguir", s.progress?.let { Frases.reloj(it.progress * 1000L) }.orEmpty())
                 l += Accion(CERO, "Desde el principio")
-            } else l += Accion(VER, "Ver")
+            } else l += Accion(VER, "Ver", enQueIdioma())
             // Guardada como serie puede traer una entrada por versión o por parte: las otras se escogen aquí.
             if (modelo.seasonSelections.value.orEmpty().size > 1) l += Accion(TEMPORADA, "Ver otra parte")
             val d = modelo.dubSubSelections.value.orEmpty()
@@ -620,35 +616,31 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
                 else -> "Buscando servidores…"
             }
         )
-        val filas = l.map { o -> optionKeyOf(o) to o }
-        // Lo que ya se vio no cambia de puesto bajo el foco: lo nuevo entra abajo.
-        val dentro = vista?.enPanel == true
-        val viejos = if (dentro) estado.orden.filter { k -> filas.any { it.first == k } } else emptyList()
-        val nuevos = filas.filter { it.first !in viejos }.sortedWith(compareBy({ gusto(it.second) }, { -calidad(it.second) }))
-        estado.orden = viejos + nuevos.map { it.first }
-        val por = filas.toMap()
         val cuantos = if (l.size == 1) "1 opción" else "${l.size} opciones"
-        return Panel(titulo, estado.orden.mapNotNull { k ->
-            por[k]?.let { o ->
-                val s = Sitios.servidor(o)
-                Renglon(k, Sitios.idioma(o), Sitios.calidad(o), if (Frases.normal(s) == Frases.normal(o.origin)) o.origin else "${o.origin}, $s")
-            }
+        return Panel(titulo, l.sortedWith { a, b -> Servidores.orden.compare(a.link, b.link) }.map { o ->
+            val s = Sitios.servidor(o)
+            Renglon(
+                Servidores.clave(o), Sitios.idioma(o), Sitios.calidad(o),
+                if (Frases.normal(s) == Frases.normal(o.origin)) o.origin else "${o.origin}, $s"
+            )
         }, Panel.Clase.SITIOS, nota = cuantos)
     }
 
-    private fun gusto(o: FichaServerOption) = when (languageHint(o.link)) {
-        "Latino" -> 0
-        "Español", "Dual" -> 1
-        "Castellano" -> 2
-        null -> 3
-        else -> 4
+    // ── Lo que hace cada botón ─────────────────────────────────────────────────────────────────
+    private fun pideServidores(e: ResultEpisode) {
+        modelo.obra = estado.obra
+        modelo.resolveFichaServers(e)
     }
 
-    private fun calidad(o: FichaServerOption) = o.link.quality.takeIf { it in 1..4320 && it != Qualities.Unknown.value }
-        ?: if (o.link.type == ExtractorLinkType.M3U8) 721 else 0
+    /** En qué idioma va a abrir, según lo que ya contestaron los sitios. */
+    private fun enQueIdioma(): String {
+        val l = (servidores as? Resource.Success)?.value.orEmpty()
+        val mejor = l.map { it.link }.minWithOrNull(Servidores.orden) ?: return ""
+        return Idiomas.de(mejor)?.let { Idiomas.dicho(it) }.orEmpty()
+    }
 
-    // ── Lo que hace cada botón ─────────────────────────────────────────────────────────────────
     private fun ver(e: ResultEpisode, desdeCero: Boolean = false) {
+        modelo.obra = estado.obra
         GeneratorPlayer.desdeCero = if (desdeCero) e.id else null
         modelo.handleAction(EpisodeClickEvent(if (sigue != null) datos?.playerAction ?: ACTION_CLICK_DEFAULT else ACTION_CLICK_DEFAULT, e))
     }
@@ -699,16 +691,15 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
             if (r.clave.startsWith("e:")) {
                 val e = episodios.firstOrNull { "e:${it.id}" == r.clave } ?: return
                 estado.deEpisodio = e
-                estado.orden = emptyList()
                 // Si es el mismo de antes, su lista ya está y el modelo no la vuelve a mandar.
                 if (servidoresDe != e.id) servidores = null
                 servidoresDe = e.id
-                modelo.resolveFichaServers(e)
+                pideServidores(e)
                 pinta()
                 esperando = vista?.takeIf { !it.enPanel }?.accion?.que
                 return
             }
-            val o = (servidores as? Resource.Success)?.value?.firstOrNull { optionKeyOf(it) == r.clave } ?: return
+            val o = (servidores as? Resource.Success)?.value?.firstOrNull { Servidores.clave(it) == r.clave } ?: return
             val e = estado.deEpisodio ?: peli ?: return
             guarda()
             GeneratorPlayer.desdeCero = null

@@ -150,6 +150,24 @@ class ClasesTest {
     }
 
     @Test
+    fun unaDetrasDeOtraSinPerderNinguna() = kotlinx.coroutines.runBlocking {
+        fun de(vararg ids: Int) = object : Fuente {
+            private val l = ArrayDeque(ids.toList().chunked(2))
+            override val fin get() = l.isEmpty()
+            override suspend fun mas() = l.removeFirst().map { peli(28).copy(id = it, titulo = "T$it", fecha = "20$it-01-01") }
+        }
+
+        val u = Union()
+        val f = EnFila(listOf(de(11, 12, 13), de(14, 11, 15, 13)))
+        val salen = ArrayList<Int>()
+        while (!f.fin) f.mas().forEach { o -> if (u.agrega(o) != null) salen += o.id }
+        assertEquals(listOf(11, 12, 13, 14, 15), salen)
+        val sinTrece = EnFila(listOf(de(13, 14))) { it.id != 13 }
+        assertEquals(listOf(14), sinTrece.mas().map { it.id })
+        assertTrue(sinTrece.fin)
+    }
+
+    @Test
     fun laDeUnSitioQueSeConfirmoNoSaleDosVeces() {
         val u = Union()
         val api = object : MainAPI() {

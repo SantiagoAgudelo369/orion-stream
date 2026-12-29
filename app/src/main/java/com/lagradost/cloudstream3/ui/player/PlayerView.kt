@@ -52,6 +52,7 @@ import com.lagradost.cloudstream3.CommonActivity.screenWidth
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.orion.Encuadre
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.ui.player.live.LivePreviewTimeBar
@@ -476,6 +477,7 @@ class PlayerView @JvmOverloads constructor(
 
     /** Releases all player resources. */
     fun release() {
+        encuadre.suelta()
         player.release()
         player.releaseCallbacks()
         player = CS3IPlayer()
@@ -760,8 +762,21 @@ class PlayerView @JvmOverloads constructor(
             PlayerResize.Zoom -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         }
         exoPlayerView?.resizeMode = type
-        if (showToast) showToast(resize.nameRes, Toast.LENGTH_SHORT)
+        // Orión: las franjas negras que vienen dentro del video también cuentan.
+        encuadre.pon(resize, if (!showToast) null else { sirvio ->
+            if (!sirvio) showToast(R.string.orion_rep_ya_llena, Toast.LENGTH_SHORT)
+        })
+        val nombre = if (!isLayout(TV or EMULATOR)) resize.nameRes else when (resize) {
+            PlayerResize.Fit -> R.string.orion_rep_pantalla
+            PlayerResize.Fill -> R.string.orion_rep_pantalla_estirada
+            PlayerResize.Zoom -> R.string.orion_rep_pantalla_acercada
+        }
+        // El botón dice cómo está la pantalla.
+        if (isLayout(TV or EMULATOR)) exoPlayerView?.findViewById<TextView>(R.id.player_resize_btt)?.setText(nombre)
+        else if (showToast) showToast(nombre, Toast.LENGTH_SHORT)
     }
+
+    private val encuadre by lazy { Encuadre { exoPlayerView } }
 
     /** Orientation */
 
@@ -798,9 +813,13 @@ class PlayerView @JvmOverloads constructor(
                     // TV never rotates; otherwise track whether the video is portrait.
                     isVerticalOrientation = !isLayout(TV or EMULATOR) && event.height > event.width
                 }
+                encuadre.acomoda()
                 callbacks?.playerDimensionsLoaded(event.width, event.height)
             }
-            is PlayerAttachedEvent -> playerUpdated(event.player)
+            is PlayerAttachedEvent -> {
+                playerUpdated(event.player)
+                encuadre.otroVideo()
+            }
             is SubtitlesUpdatedEvent -> callbacks?.subtitlesChanged()
             is TimestampSkippedEvent -> callbacks?.onTimestampSkipped(event.timestamp)
             is TimestampInvokedEvent -> callbacks?.onTimestamp(event.timestamp)

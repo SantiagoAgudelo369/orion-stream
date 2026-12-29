@@ -37,7 +37,8 @@ import com.lagradost.cloudstream3.services.VideoDownloadService
 import com.lagradost.cloudstream3.sortUrls
 import com.lagradost.cloudstream3.ui.download.DOWNLOAD_NAVIGATE_TO
 import com.lagradost.cloudstream3.ui.player.LOADTYPE_INAPP_DOWNLOAD
-import com.lagradost.cloudstream3.ui.player.RepoLinkGenerator
+import com.lagradost.cloudstream3.orion.Idiomas
+import com.lagradost.cloudstream3.orion.TodosLosSitios
 import com.lagradost.cloudstream3.ui.player.SubtitleData
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper.getLinkPriority
@@ -2058,7 +2059,8 @@ object VideoDownloadManager {
         private suspend fun downloadEpisodeWithoutLinks() {
             val downloadItem = downloadQueueWrapper.downloadItem ?: return
 
-            val generator = RepoLinkGenerator(listOf(downloadItem.episode))
+            // Orión: también lo que se baja se busca en todos los sitios, primero en latino.
+            val generator = TodosLosSitios(listOf(downloadItem.episode), null, null)
             val currentLinks = mutableSetOf<ExtractorLink>()
             val currentSubs = mutableSetOf<SubtitleData>()
             val meta =
@@ -2140,10 +2142,10 @@ object VideoDownloadManager {
                 )
             }
 
-            val sortedLinks = currentLinks.sortedBy { link ->
+            val sortedLinks = currentLinks.sortedWith(
                 // Negative, because the highest priority should be first
-                -getLinkPriority(profile.id, link)
-            }
+                compareBy({ Idiomas.gusto(it) }, { -getLinkPriority(profile.id, it) })
+            )
 
             downloadEpisodeWithLinks(
                 sortedLinks,

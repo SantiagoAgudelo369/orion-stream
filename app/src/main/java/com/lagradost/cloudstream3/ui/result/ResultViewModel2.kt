@@ -77,7 +77,10 @@ import com.lagradost.cloudstream3.ui.player.LOADTYPE_CHROMECAST
 import com.lagradost.cloudstream3.ui.player.LOADTYPE_INAPP
 import com.lagradost.cloudstream3.ui.player.LOADTYPE_INAPP_DOWNLOAD
 import com.lagradost.cloudstream3.ui.player.RepoLinkGenerator
-import com.lagradost.cloudstream3.ui.player.SelectedLinkGenerator
+import com.lagradost.cloudstream3.orion.Idiomas
+import com.lagradost.cloudstream3.orion.Obra
+import com.lagradost.cloudstream3.orion.Servidores
+import com.lagradost.cloudstream3.orion.TodosLosSitios
 import com.lagradost.cloudstream3.ui.player.SubtitleData
 import com.lagradost.cloudstream3.ui.player.linkIdentityKey
 import com.lagradost.cloudstream3.ui.result.EpisodeAdapter.Companion.getPlayerAction
@@ -1305,6 +1308,19 @@ class ResultViewModel2 : ViewModel() {
         selectedServerOption = option
     }
 
+    /** El mejor en latino de los que ya encontró la ficha, si se puede bajar. */
+    private fun enLatinoParaBajar(episodeId: Int): ExtractorLink? =
+        (_fichaServers.value as? Resource.Success)?.value?.takeIf { fichaServersEpisodeId == episodeId }
+            ?.map { it.link }?.filter { it.type in LOADTYPE_INAPP_DOWNLOAD && Idiomas.esLatino(it) }
+            ?.minWithOrNull(Servidores.orden)
+
+    /** Orión: lo que la guía sabe de esta obra; sirve para reconocerla en los demás sitios. */
+    internal var obra: Obra? = null
+
+    /**
+     * Los servidores de todos los sitios para la ficha. El reproductor mira la MISMA búsqueda ([Servidores]), así lo
+     * que ya se encontró aquí está listo al oprimir Ver.
+     */
     fun resolveFichaServers(result: ResultEpisode, clearCache: Boolean = false) {
         // Already have (or are loading) this episode's servers -> do nothing, unless forced.
         if (!clearCache && fichaServersEpisodeId == result.id &&
@@ -1318,131 +1334,16 @@ class ResultViewModel2 : ViewModel() {
         fichaSubs = emptyList()
         _fichaServers.postValue(Resource.Loading())
 
-        val work = currentResponse
-        val primaryApiName = result.apiName
-
+        val busqueda = Servidores.busca(result, currentResponse, obra, clearCache)
         fichaServerJob = ioSafe {
-            // Fusión por clave de opción (origen+servidor+calidad+tipo+audio), en ORDEN de primera
-            // aparición: primero el proveedor de la ficha, luego los demás. No se reordena al final,
-            // así una fila no salta bajo el foco.
-            val merged = LinkedHashMap<String, FichaServerOption>()
-            val subsFound = linkedSetOf<SubtitleData>()
-            val stillCurrent = { isActive && fichaServersEpisodeId == targetId }
-
-            // Orden ESTABLE del panel, independiente de quién responda antes (primario y demás se
-            // resuelven en paralelo): primero el primario, luego los demás en el orden de proveedores.
-            // Dentro de un mismo origen se conserva el orden de llegada de sus servidores (sortedBy es
-            // estable). Así A queda en índice 0 y B en 1 aunque B responda primero (encargo §2).
-            var originRank: (String) -> Int = { if (it == primaryApiName) 0 else 1 }
-            fun postMerged() {
-                val snapshot = synchronized(merged) { merged.values.toList() }
-                    .sortedBy { originRank(it.origin) }
-                if (stillCurrent()) _fichaServers.postValue(Resource.Success(snapshot))
-            }
-
-            fun addOption(opt: FichaServerOption): Boolean = synchronized(merged) {
-                val k = optionKeyOf(opt)
-                if (merged.containsKey(k)) false else {
-                    merged[k] = opt; true
+            busqueda.sigue {
+                val actual = isActive && fichaServersEpisodeId == targetId
+                if (actual) {
+                    fichaSubs = busqueda.subtitulos()
+                    val opciones = busqueda.opciones()
+                    if (opciones.isNotEmpty() || busqueda.termino) _fichaServers.postValue(Resource.Success(opciones))
                 }
-            }
-
-            try {
-                // El proveedor de la ficha (primario) y los DEMÁS proveedores se resuelven EN
-                // PARALELO (encargo §3: "revisa la espera del principal", resultados parciales). El
-                // primario no bloquea a los demás ni al revés: cada opción que llega se emite de una,
-                // en orden estable. Un primario lento ya no retrasa a un origen rápido.
-                val others = if (work != null) {
-                    context?.filterProviderByPreferredMedia()
-                        ?.filter { api -> api.name != primaryApiName } ?: emptyList()
-                } else emptyList()
-
-                // Rango estable por origen: primario = 0, los demás 1..n en el orden de proveedores.
-                val rankMap = HashMap<String, Int>()
-                rankMap[primaryApiName] = 0
-                others.forEachIndexed { i, api -> rankMap.putIfAbsent(api.name, i + 1) }
-                originRank = { rankMap[it] ?: Int.MAX_VALUE }
-
-                // Tope GLOBAL de 2 solicitudes a la vez INCLUYENDO al primario (encargo §4): un solo
-                // semáforo compartido por el generador del primario y el resolvedor de los demás, así
-                // el primario ya no corre aparte del límite (antes eran 1 primario + 2 otros = 3).
-                val gate = Semaphore(2)
-                coroutineScope {
-                    // Primario: su propio generador (trae subtítulos y calienta la caché que el
-                    // reproductor usa para arrancar al instante). Por eso primaryData va null al
-                    // resolvedor multi-origen: el primario NO se re-resuelve ahí, lo hace este generador.
-                    launch {
-                        try {
-                            gate.withPermit {
-                                RepoLinkGenerator(listOf(result)).generateLinks(
-                                    clearCache = clearCache,
-                                    sourceTypes = LOADTYPE_ALL,
-                                    callback = { (link, _) ->
-                                        if (link != null && stillCurrent() &&
-                                            addOption(FichaServerOption(primaryApiName, link))
-                                        ) postMerged()
-                                    },
-                                    subtitleCallback = {
-                                        if (stillCurrent()) subsFound += it
-                                    },
-                                    isCasting = false,
-                                    offset = 0
-                                )
-                            }
-                            if (stillCurrent()) {
-                                fichaSubs = subsFound.toList()
-                                // Sin nada todavía no se avisa: los demás sitios pueden estar buscando.
-                                if (synchronized(merged) { merged.isNotEmpty() }) postMerged()
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            logError(e)
-                        }
-                    }
-
-                    // Los demás que tengan la MISMA obra (encargo §6): en paralelo bajo el MISMO
-                    // semáforo que el primario (máx 2 en total), aislando fallos, emparejando
-                    // temporada y episodio para series (encargo §3).
-                    if (others.isNotEmpty() && work != null) {
-                        launch {
-                            try {
-                                resolveMultiOriginOptions(
-                                    primaryApiName = primaryApiName,
-                                    primaryData = null,
-                                    others = others,
-                                    title = work.name,
-                                    year = work.year,
-                                    type = work.type,
-                                    season = result.season,
-                                    episode = result.episode,
-                                    gate = gate,
-                                    isActive = stillCurrent,
-                                    onOptions = { list ->
-                                        var changed = false
-                                        list.forEach { if (addOption(it)) changed = true }
-                                        if (changed) postMerged()
-                                    },
-                                )
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                logError(e)
-                            }
-                        }
-                    }
-                }
-
-                if (stillCurrent() && synchronized(merged) { merged.isEmpty() }) {
-                    _fichaServers.postValue(Resource.Success(emptyList()))
-                }
-            } catch (_: CancellationException) {
-                // cancelled by a newer episode/refresh
-            } catch (e: Exception) {
-                logError(e)
-                if (fichaServersEpisodeId == targetId) {
-                    _fichaServers.postValue(Resource.Failure(false, e.message ?: "error"))
-                }
+                actual
             }
         }
     }
@@ -1660,7 +1561,7 @@ class ResultViewModel2 : ViewModel() {
                 // que "Ver". Si hay opción elegida se encola ese enlace ya resuelto (+ subtítulos de
                 // la ficha); si no, links=null => el motor elige por perfil de calidad (comportamiento
                 // anterior). No se consume la elección: Ver y Descargar usan la misma opción.
-                val forced = selectedServerOption?.link
+                val forced = selectedServerOption?.link ?: enLatinoParaBajar(click.data.id)
                 DownloadQueueManager.addToQueue(
                     DownloadObjects.DownloadQueueItem(
                         click.data,
@@ -1755,27 +1656,15 @@ class ResultViewModel2 : ViewModel() {
                         callback = {},
                         subtitleCallback = {})
                 } else {
-                    // Chispa: reproducir EXACTAMENTE el servidor elegido en la ficha, sin
-                    // sustituirlo en silencio. Se envuelve el generador para emitir ese enlace
-                    // ya resuelto (más el resto para el diálogo de servidores del reproductor) y
-                    // se pasa su clave estable. Se consume una vez: tras reproducir, el botón
-                    // Reproducir normal vuelve al primer servidor utilizable.
+                    // Orión: Ver y la fila escogida a mano pasan por el mismo camino. Van los servidores de todos
+                    // los sitios; el reproductor pone primero el latino, o exactamente el que se escogió.
                     val option = selectedServerOption
-                    val subs = fichaSubs
                     selectedServerOption = null
-                    val forced = option?.link
-                    val playGenerator = if (forced != null) {
-                        // Si la opción viene de OTRO proveedor (no el de la ficha), se reproduce en
-                        // modo espejo: solo ese enlace ya resuelto, sin raspar el proveedor base
-                        // (que no la tiene) ni arriesgar una colisión de clave con sus enlaces.
-                        val mirrorOnly = option.origin != click.data.apiName
-                        SelectedLinkGenerator(generator, click.data.id, forced, subs, mirrorOnly)
-                    } else generator
                     activity?.navigate(
                         R.id.global_to_navigation_player,
                         GeneratorPlayer.newInstance(
-                            playGenerator, index, list,
-                            preferredLinkUrl = forced?.let { linkIdentityKey(it) }
+                            TodosLosSitios(generator.videos, currentResponse, obra, option, click.data.id), index, list,
+                            preferredLinkUrl = option?.let { linkIdentityKey(it.link) }
                         )
                     )
                 }
