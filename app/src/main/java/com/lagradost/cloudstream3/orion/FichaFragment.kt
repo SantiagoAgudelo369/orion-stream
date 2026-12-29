@@ -223,7 +223,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         val catalogo = ViewModelProvider(a)[HomeViewModel::class.java].page.value
             .let { (it as? Resource.Success)?.value.orEmpty() }.values.flatMap { it.list.list }
         estado.busqueda = estado.viewModelScope.launch {
-            val r = Donde.enCatalogo(obra, catalogo) ?: run {
+            val r = Donde.yaHallada(obra) ?: Donde.enCatalogo(obra, catalogo) ?: run {
                 val sitios = a.filterVideoProviders()
                 val actual = DataStoreHelper.currentHomePage
                 val h = Donde.busca(obra, sitios.sortedByDescending { it.name == actual }, Guia.nombres(obra))

@@ -1,5 +1,8 @@
 package com.lagradost.cloudstream3.orion
 
+import android.util.Log
+import android.util.LruCache
+import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
@@ -53,7 +56,7 @@ internal object Donde {
     private fun anioDe(x: SearchResponse): Int? =
         yearOfSearchResponse(x)?.takeIf { it in 1870..2100 } ?: Frases.limpia(x.name).second
 
-    /** Lo que se encontró. [faltaron]: algún sitio no contestó, así que «no está» no se puede asegurar. */
+    /** Lo que se encontró. [faltaron]: muchos sitios no contestaron, así que «no está» no se puede asegurar. */
     class Hallazgo(val carta: SearchResponse?, val faltaron: Boolean)
 
     /** En lo que Inicio ya cargó; no usa red. */
@@ -121,7 +124,9 @@ internal object Donde {
      * Pregunta en los sitios, tres a la vez, y se queda con el primero que la tenga. Los demás los reúne
      * después la ficha, que ya sabe juntar los servidores de todos.
      */
-    suspend fun busca(obra: Obra, sitios: List<MainAPI>, nombres: List<String>): Hallazgo = coroutineScope {
+    suspend fun busca(
+        obra: Obra, sitios: List<MainAPI>, nombres: List<String>, aLaVez: Int = 3, limite: Long = 45_000L
+    ): Hallazgo = coroutineScope {
         val a = alias(nombres)
         val consultas = nombres.distinctBy { Frases.normal(it) }.take(3)
         val hallada = CompletableDeferred<SearchResponse?>()
@@ -132,7 +137,7 @@ internal object Donde {
             candado.withLock { sabidas[anio] ?: Guia.unica(obra, anio).also { sabidas[anio] = it } }
         }
         val trabajo = launch(Dispatchers.IO) {
-            val turno = Semaphore(3)
+            val turno = Semaphore(aLaVez)
             sitios.map { api ->
                 launch {
                     turno.withPermit {
@@ -149,8 +154,30 @@ internal object Donde {
             }.joinAll()
             hallada.complete(null)
         }
-        val r = withTimeoutOrNull(45_000L) { hallada.await() }
+        val r = withTimeoutOrNull(limite) { hallada.await() }
         trabajo.cancel()
-        Hallazgo(r, r == null && (sitios.isEmpty() || contestaron.get() < sitios.size))
+        // Siempre hay algún sitio caído: con dos de cada tres que digan que no, no está.
+        val h = Hallazgo(r, r == null && (sitios.isEmpty() || contestaron.get() * 3 < sitios.size * 2))
+        if (r != null) {
+            halladas.put(obra.clave, r)
+            Guia.anotaSiEsta(obra, true)
+        } else if (!h.faltaron) Guia.anotaSiEsta(obra, false)
+        h
+    }
+
+    /** Dónde se halló cada una: al abrirla ya no hay que buscarla. */
+    private val halladas = LruCache<String, SearchResponse>(80)
+    fun yaHallada(obra: Obra): SearchResponse? = halladas.get(obra.clave)
+
+    /** Trabajo de fondo: si una película nueva ya está en algún sitio. true si se supo que no. */
+    suspend fun revisa(obra: Obra): Boolean {
+        val sitios = APIHolder.apis.filter { a -> a.supportedTypes.any { it != TvType.Live && it != TvType.NSFW } }
+            .sortedBy { Servidores.turno(it.name) }
+        // Con la aplicación recién abierta los sitios todavía están entrando.
+        if (sitios.size < 5) return false
+        val desde = System.currentTimeMillis()
+        val h = busca(obra, sitios, Guia.nombres(obra), aLaVez = 2, limite = 100_000L)
+        Log.d("OrionNuevas", "${obra.titulo}: ${h.carta?.apiName ?: if (h.faltaron) "no se sabe" else "no está"}, ${(System.currentTimeMillis() - desde) / 1000} s")
+        return Guia.esta(obra) == false
     }
 }

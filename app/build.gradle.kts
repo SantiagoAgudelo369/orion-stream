@@ -196,7 +196,8 @@ android {
             // entrega 14 (cada título dice qué es: serie, programa, documental…; Inicio abre con lo nuevo y «Lo nuevo» dice desde cuándo) = 30000016.
             // 14.1 (al volver de una película el muro queda donde iba, y las listas guardadas no se bajan otra vez en cada arranque) = 30000017.
             // entrega 15 (el latino primero: se juntan los servidores de todos los sitios, el idioma se lee en la página de cada uno y Ver espera al latino; y el botón Pantalla quita las franjas negras que vienen en el video) = 30000018.
-            versionCode = 30000018
+            // 15.1 («Películas nuevas» solo ofrece las que ya están en algún sitio) = 30000019.
+            versionCode = 30000019
         }
     }
 

@@ -201,7 +201,9 @@ internal class MuroModelo : ViewModel() {
         val hoy = Frases.dia()
         val antes = Frases.dia(System.currentTimeMillis() - (Obra.NUEVA + 1) * Dias.UNO)
         fun de(clave: String, nombre: String, nota: (Guia.Lista) -> String, sigue: () -> Corriente? = { null }): Pestana? {
-            val l = Guia.listas.value.find { it.clave == clave } ?: return null
+            val l = Guia.listas.value.find { it.clave == clave }?.let { l ->
+                if (clave == Guia.NUEVAS) l.con(l.obras.filter { Guia.esta(it) != false }) else l
+            } ?: return null
             return Pestana(clave, nombre, nota(l), traida = l.traida) {
                 Catalogo(
                     listOfNotNull(sigue()),

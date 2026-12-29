@@ -64,7 +64,9 @@ internal object Guia {
         val traida: Long,
         /** Hasta cuándo se puede seguir diciendo lo que dice el título de la fila. */
         val hasta: Long,
-    )
+    ) {
+        fun con(otras: List<Obra>) = Lista(clave, titulo, nota, puestos, otras, traida, hasta)
+    }
 
     /**
      * Una fila por género: películas que ya se pueden ver en casa, de las más buscadas con buena nota. La guía le pone
@@ -146,6 +148,7 @@ internal object Guia {
             try {
                 leeNombres(File(r, "nombres.json"))
                 publicadas.value = leeListas(File(r, "listas.json"))
+                leeSitios(File(r, "en-sitios.json"))
             } catch (e: Exception) {
                 logError(e)
             }
@@ -260,6 +263,43 @@ internal object Guia {
     ).let {
         if (de.ultimoDia > it.ultimoDia) it.copy(ultimoDia = de.ultimoDia, ultimoT = de.ultimoT, ultimoE = de.ultimoE, estrenoT = de.estrenoT)
         else it
+    }
+
+    // ── Lo nuevo que de verdad se puede abrir ──────────────────────────────────────────────────
+    const val NUEVAS = "nuevo-cine"
+
+    private class EnSitios(val esta: Boolean, val vence: Long)
+
+    /** Una película que apenas salió a la venta puede tardar días en llegar a los sitios. */
+    private val enSitios = ConcurrentHashMap<String, EnSitios>()
+
+    /** Si algún sitio la tiene; null si no se sabe o ya hay que volver a preguntar. */
+    fun esta(o: Obra): Boolean? = enSitios[o.clave]?.takeIf { it.vence > System.currentTimeMillis() }?.esta
+
+    fun anotaSiEsta(o: Obra, si: Boolean) {
+        if (o.soloNombre) return
+        enSitios[o.clave] = EnSitios(si, System.currentTimeMillis() + if (si) 20 * DIA else 5 * HORA)
+    }
+
+    /** De las películas nuevas, las que falta saber si se pueden abrir. */
+    fun porRevisar(): List<Obra> = publicadas.value.find { it.clave == NUEVAS }?.obras.orEmpty().filter { esta(it) == null }
+
+    private fun leeSitios(f: File) {
+        if (!f.exists()) return
+        val ahora = System.currentTimeMillis()
+        JSONArray(f.readText()).objetos().forEach { j ->
+            val k = j.texto("k") ?: return@forEach
+            if (j.optLong("v") > ahora) enSitios[k] = EnSitios(j.optBoolean("e"), j.optLong("v"))
+        }
+    }
+
+    fun guardaSitios() {
+        val ahora = System.currentTimeMillis()
+        val a = JSONArray()
+        enSitios.forEach { (k, s) ->
+            if (s.vence > ahora) a.put(JSONObject().apply { put("k", k); put("e", s.esta); put("v", s.vence) })
+        }
+        escribe(File(raiz ?: return, "en-sitios.json"), a.toString())
     }
 
     /** Deja las fichas más recientes; las demás se vuelven a pedir si hacen falta. */

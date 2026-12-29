@@ -279,7 +279,7 @@ internal object Servidores {
     )
 
     /** Cuánto se ha demorado cada sitio en dar algo en latino: al que mejor le va se le pregunta primero. */
-    private fun turno(sitio: String): Int = try {
+    fun turno(sitio: String): Int = try {
         getKey<Int>(TURNOS, sitio)
     } catch (_: Throwable) {
         null

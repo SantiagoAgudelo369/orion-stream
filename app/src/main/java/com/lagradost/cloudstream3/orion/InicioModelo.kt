@@ -156,12 +156,22 @@ internal class InicioModelo : ViewModel() {
         for (f in publicas) f.tarjetas.forEach(::ponPie)
         // Lo nuevo primero, después lo más visto, y al final los géneros.
         val arriba = publicas.takeWhile { it.clave.startsWith("nuevo") || it.clave.startsWith("netflix") }
-        l += arriba
+        l += arriba.map(::soloLasQueEstan)
         if (mia.isNotEmpty()) l += Fila("mia", "Mi lista", "", Fila.Clase.CON_PIE, mia.onEach(::ponPie))
         l += publicas.drop(arriba.size)
         if (publicas.isEmpty() || (tocado && sitios.any { it.clave == fila })) l += sitios
         _filas.value = l
     }
+
+    /** Una película nueva que todavía no está en ningún sitio no se ofrece. Con el foco ahí la fila no se mueve. */
+    private fun soloLasQueEstan(f: Fila): Fila {
+        if (f.clave != Guia.NUEVAS) return f
+        if (fila == f.clave && tocado) return nuevas ?: f
+        val quedan = f.tarjetas.filter { t -> t.obra?.let { Guia.esta(it) } != false }
+        return Fila(f.clave, f.titulo, f.nota, f.clase, quedan).also { nuevas = it }
+    }
+
+    private var nuevas: Fila? = null
 
     private fun ponPie(t: Tarjeta) {
         val lista = t.clave.substringBefore(':')
@@ -221,6 +231,13 @@ internal class InicioModelo : ViewModel() {
                 delay(250)
             }
             withContext(Dispatchers.IO) { Guia.guardaNombres() }
+            // De las nuevas, cuáles se pueden abrir: de a una, y solo con la pantalla quieta.
+            for (o in Guia.porRevisar()) {
+                while (System.currentTimeMillis() - quietoDesde < 6_000) delay(1_000)
+                if (Donde.revisa(o)) arma()
+                withContext(Dispatchers.IO) { Guia.guardaSitios() }
+                delay(400)
+            }
         }
     }
 
