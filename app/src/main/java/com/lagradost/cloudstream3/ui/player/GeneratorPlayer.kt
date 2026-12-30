@@ -1327,7 +1327,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             esperaOtraPantalla = true
             openOnlineSubPicker(c, viewModel.state.generatorState?.response) { sigue() }
         }
-        if (puesto != null && playerBinding?.playerSubtitleOffsetBtt?.isVisible == true)
+        if (puesto != null && subtitulosMovibles)
             opciones += Hoja.Opcion("Adelantarlos o atrasarlos") {
                 esperaOtraPantalla = true
                 showSubtitleOffsetDialog()

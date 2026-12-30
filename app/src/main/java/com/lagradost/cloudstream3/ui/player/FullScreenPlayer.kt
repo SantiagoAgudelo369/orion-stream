@@ -145,7 +145,6 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         R.id.player_tracks_btt -> "En qué idioma suena y qué tan nítida se ve."
         R.id.player_resize_btt -> "Quita las franjas negras: estirada o acercada."
         R.id.player_speed_btt -> "Más despacio o más rápido."
-        R.id.player_subtitle_offset_btt -> "Si los subtítulos llegan antes o después de la voz."
         R.id.player_skip_op -> "Adelanta un minuto y 25 segundos."
         R.id.player_restart -> "Vuelve a empezar desde el minuto cero."
         else -> ""
@@ -156,12 +155,15 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         val fila = playerBinding?.playerControlsScroll
         if (nuevo != null && nuevo === linea) fila?.smoothScrollTo(0, 0)
         // La opción escogida va en la mitad: en la orilla quedaba tapada por el borde que se desvanece.
-        if (fila != null && nuevo != null && nuevo.id in opciones) fila.post {
-            if (!nuevo.isShown || fila.width == 0) return@post
-            val caja = android.graphics.Rect(0, 0, nuevo.width, nuevo.height)
-            fila.offsetDescendantRectToMyCoords(nuevo, caja)
-            fila.smoothScrollTo(caja.centerX() - fila.width / 2, 0)
-        }
+        if (fila != null && nuevo != null && nuevo.id in opciones) fila.post { centra(nuevo) }
+    }
+
+    private fun centra(opcion: View?) {
+        val fila = playerBinding?.playerControlsScroll ?: return
+        if (opcion == null || !opcion.isShown || fila.width == 0 || opcion.id !in opciones) return
+        val caja = android.graphics.Rect(0, 0, opcion.width, opcion.height)
+        fila.offsetDescendantRectToMyCoords(opcion, caja)
+        fila.smoothScrollTo(caja.centerX() - fila.width / 2, 0)
     }
 
     private fun preparaLinea(raiz: View) {
@@ -187,6 +189,10 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             )
         }
         l.alEnfocar = ::sigueElFoco
+        // Hay opciones que salen o se van solas (calidad, siguiente episodio): la escogida no se puede ir de la pantalla.
+        playerBinding?.playerLockHolder?.addOnLayoutChangeListener { v, izq, _, der, _, izqAntes, _, derAntes, _ ->
+            if (der - izq != derAntes - izqAntes) v.post { centra(playerBinding?.playerControlsScroll?.findFocus()) }
+        }
         l.alTocar = { ms ->
             if (ms == null) recorrido.sigue() else if (recorrido.puede()) {
                 playerHostView?.cancelAutoHide()
@@ -561,14 +567,18 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
     }
 
+    /** Los subtítulos puestos se pueden adelantar o atrasar. */
+    protected var subtitulosMovibles = false
+
     override fun subtitlesChanged() {
         val tracks = player.getVideoTracks()
         val isBuiltinSubtitles = tracks.currentTextTracks.all { track ->
             track.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES
         }
         // Subtitle offset is not possible on built-in media3 tracks
-        playerBinding?.playerSubtitleOffsetBtt?.isGone =
-            isBuiltinSubtitles || tracks.currentTextTracks.isEmpty()
+        subtitulosMovibles = !(isBuiltinSubtitles || tracks.currentTextTracks.isEmpty())
+        // En el televisor eso va adentro de la lista de subtítulos.
+        playerBinding?.playerSubtitleOffsetBtt?.isVisible = subtitulosMovibles && linea == null
     }
 
     private fun restoreOrientationWithSensor(activity: Activity) {
