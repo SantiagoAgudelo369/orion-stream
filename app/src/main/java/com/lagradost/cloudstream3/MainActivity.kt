@@ -60,7 +60,10 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.navigationrail.NavigationRailView
 import com.lagradost.cloudstream3.chispa.OrbitRail
+import com.lagradost.cloudstream3.orion.Actualizacion
 import com.lagradost.cloudstream3.orion.BuscarFragment
+import com.lagradost.cloudstream3.orion.Codigo
+import com.lagradost.cloudstream3.orion.CodigoPagina
 import com.lagradost.cloudstream3.orion.Hoja
 import com.lagradost.cloudstream3.orion.MenuOrion
 import com.lagradost.cloudstream3.orion.MiListaFragment
@@ -724,6 +727,10 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         } catch (e: Exception) {
             logError(e)
         }
+        Actualizacion.alAbrir(this) {
+            (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment)
+                ?.navController?.currentDestination?.id == R.id.navigation_home && hasWindowFocus()
+        }
     }
 
     override fun onPause() {
@@ -776,6 +783,11 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         onUserLeaveHint(this)
     }
 
+    private fun apaga() {
+        Actualizacion.alSalir(this)
+        exitProcess(0)
+    }
+
     @SuppressLint("ApplySharedPref") // commit since the op needs to be synchronous
     private fun showConfirmExitDialog(settingsManager: SharedPreferences) {
         val confirmBeforeExit = settingsManager.getInt(getString(R.string.confirm_exit_key), -1)
@@ -783,13 +795,13 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         if (confirmBeforeExit == 1 || (confirmBeforeExit == -1 && isLayout(PHONE))) {
             // finish() causes a bug on some TVs where player
             // may keep playing after closing the app.
-            if (isLayout(TV)) exitProcess(0) else finish()
+            if (isLayout(TV)) apaga() else finish()
             return
         }
 
         if (isLayout(TV)) {
             Hoja(this, "¿Salir de Orión Stream?", listOf(
-                Hoja.Opcion("Salir") { exitProcess(0) },
+                Hoja.Opcion("Salir") { apaga() },
                 Hoja.Opcion("Quedarme") { },
             )).muestra()
             return
@@ -809,7 +821,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 }
                 // finish() causes a bug on some TVs where player
                 // may keep playing after closing the app.
-                if (isLayout(TV)) exitProcess(0) else finish()
+                if (isLayout(TV)) apaga() else finish()
             }
 
         builder.show().setDefaultFocus()
@@ -1343,6 +1355,15 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     // Recompile oat on new version
                     PluginManager.deleteAllOatFiles(this)
                 }
+            }
+        }
+
+        // Orión: el nombre de versión es siempre el de CloudStream; lo que cambia con cada entrega es el número. Lo que
+        // Android compiló de los sitios para la versión anterior se borra, porque puede cerrar la app al cargarlos.
+        safe {
+            if (getKey<Int>("ORION_ENTREGA") != BuildConfig.ENTREGA) {
+                PluginManager.deleteAllOatFiles(this)
+                setKey("ORION_ENTREGA", BuildConfig.ENTREGA)
             }
         }
 
@@ -2172,7 +2193,14 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
 
         try {
-            if (getKey<Boolean>(HAS_DONE_SETUP_KEY, false) != true) {
+            if (isLayout(TV)) {
+                // Orión: el televisor nuevo entra derecho a Inicio, ya en español, y lo único que pide son sus sitios.
+                // Los pide cada vez que se abre, hasta que los tenga o hasta que escojan entrar sin ellos.
+                if (getKey<Boolean>(HAS_DONE_SETUP_KEY, false) != true) {
+                    val listo = { setKey(HAS_DONE_SETUP_KEY, true) }
+                    if (Codigo.sinSitios()) CodigoPagina(this, listo).pide() else listo()
+                }
+            } else if (getKey<Boolean>(HAS_DONE_SETUP_KEY, false) != true) {
                 navController.navigate(R.id.navigation_setup_language)
                 // If no plugins bring up extensions screen
             } else if (PluginManager.getPluginsOnline().isEmpty()

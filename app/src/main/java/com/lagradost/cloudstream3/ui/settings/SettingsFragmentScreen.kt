@@ -73,6 +73,7 @@ import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.orion.CodigoPagina
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.profileImages
 import com.lagradost.cloudstream3.utils.GitInfo.currentCommitHash
@@ -288,6 +289,7 @@ object SettingsFragmentScreen : Screen {
                             screens.forEach { settingsTab ->
                                 SettingsTab(settingsTab)
                             }
+                            if (isLayout(TV)) OtroTelevisor()
                             BuildStamp()
                         }
                     })
@@ -445,6 +447,21 @@ object SettingsFragmentScreen : Screen {
             })
     }
 
+    /** Orión: llevarse la app y sus sitios a otro televisor, y recibirlos. */
+    @Composable
+    private fun OtroTelevisor() {
+        TextPreferenceWidget(
+            title = "Ponerla en otro televisor",
+            icon = painterResource(R.drawable.ic_baseline_tv_24),
+            subtitle = "Los pasos, y seis números que le llevan tus sitios",
+            onPreferenceClick = { activity?.let { CodigoPagina(it).muestra() } })
+        TextPreferenceWidget(
+            title = "Traer los sitios de otro televisor",
+            icon = painterResource(R.drawable.extension_24px),
+            subtitle = "Con los seis números que salen allá",
+            onPreferenceClick = { activity?.let { CodigoPagina(it).pide() } })
+    }
+
     @Composable
     fun BuildStamp() {
         val (commitHash, buildTimestamp) = remember {
@@ -473,7 +490,7 @@ object SettingsFragmentScreen : Screen {
                 },
         ) {
             ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
-                Text(text = BuildConfig.VERSION_NAME)
+                Text(text = "Orión Stream ${BuildConfig.ENTREGA}")
                 if (commitHash != "") {
                     Text("•")
                     Text(text = commitHash)

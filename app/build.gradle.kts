@@ -61,6 +61,9 @@ val generateGitHash = tasks.register<GenerateGitHashTask>("generateGitHash") {
     outputDir.set(layout.buildDirectory.dir("generated/git"))
 }
 
+/** El número de versión que ve la gente: Orión Stream 17. Sube de uno en uno con cada publicación. */
+val entrega = providers.gradleProperty("orion.entrega").orNull?.toInt() ?: 17
+
 android {
     @Suppress("UnstableApiUsage")
     testOptions {
@@ -139,6 +142,13 @@ android {
             "ANILIST_KEY",
             "\"" + (System.getenv("ANILIST_KEY") ?: localProperties["anilist.key"]) + "\""
         )
+        // Orión: qué versión es y dónde se anuncia la que sigue. Lo de las propiedades es solo para probar.
+        buildConfigField("int", "ENTREGA", "$entrega")
+        buildConfigField(
+            "String", "NOVEDADES", "\"" + (providers.gradleProperty("orion.novedades").orNull
+                ?: "https://github.com/SantiagoAgudelo369/orion-stream/releases/latest/download/version.json") + "\""
+        )
+        buildConfigField("long", "ESPERA_SOLA", (providers.gradleProperty("orion.espera").orNull ?: "240") + "L")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -153,6 +163,8 @@ android {
             )
         }
         debug {
+            // Orión: ningún televisor de hoy usa los otros dos procesadores, y sin ellos el instalador baja de 94 a 67 MB.
+            ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
             // Orión: Android no compila para el aparato lo que viene marcado como «de prueba», y en un televisor de dos
             // núcleos eso deja todo entre dos y tres veces más lento. Para poder leer sus datos por cable: -Porion.depurable
             isDebuggable = providers.gradleProperty("orion.depurable").isPresent
@@ -197,7 +209,9 @@ android {
             // 14.1 (al volver de una película el muro queda donde iba, y las listas guardadas no se bajan otra vez en cada arranque) = 30000017.
             // entrega 15 (el latino primero: se juntan los servidores de todos los sitios, el idioma se lee en la página de cada uno y Ver espera al latino; y el botón Pantalla quita las franjas negras que vienen en el video) = 30000018.
             // 15.1 («Películas nuevas» solo ofrece las que ya están en algún sitio) = 30000019.
-            versionCode = 30000020
+            // entrega 17 (se actualiza sola desde GitHub, y se pasa a otro televisor con seis números) = 30000021.
+            // Desde aquí hay un solo número que cambiar: «entrega», arriba.
+            versionCode = 30000004 + entrega
         }
     }
 

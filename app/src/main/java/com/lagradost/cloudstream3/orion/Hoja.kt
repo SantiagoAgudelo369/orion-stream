@@ -120,7 +120,7 @@ internal class Hoja(
             renglones.forEach { l.drawText(it, izq + 70f, y + Marca.base(62f, 52f), cabeza); y += 62f }
             if (nota.isNotEmpty()) {
                 y += 14f
-                Marca.renglones(nota, pie, ancho - 140f, if (opciones.size == 1) 14 else 4).forEach {
+                Marca.renglones(nota, pie, ancho - 140f, if (opciones.size == 1) 14 else if (opciones.size <= 3) 7 else 4).forEach {
                     l.drawText(it, izq + 70f, y + Marca.base(46f, 33f), pie); y += 46f
                 }
             }

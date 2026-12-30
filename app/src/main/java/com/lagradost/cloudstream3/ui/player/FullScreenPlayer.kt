@@ -440,6 +440,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         for (d in listOf(selectSourceDialog, selectTrackDialog, selectSpeedDialog, selectSubtitlesDialog)) d?.dismissSafe(activity)
         recorrido.olvida()
         linea = null
+        com.lagradost.cloudstream3.orion.Actualizacion.quitaPelicula()
         playerHostView?.releaseOverlayLayoutListener()
         playerBinding = null
         super.onDestroyView()
@@ -1658,6 +1659,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         // (brightness overlay is now injected by PlayerView.initialize())
         playerBinding =
             PlayerCustomLayoutBinding.bind(binding.root.findViewById(R.id.player_holder))
+        com.lagradost.cloudstream3.orion.Actualizacion.ponePelicula()
 
         super.onBindingCreated(binding, savedInstanceState)
 

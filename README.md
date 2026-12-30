@@ -28,11 +28,14 @@ Está hecha sobre [CloudStream](https://github.com/recloudstream/cloudstream): p
 
 ## Instalar
 
-1. Baja el instalador de la página de [versiones](https://github.com/SantiagoAgudelo369/orion-stream/releases).
-2. Ábrelo en el televisor y acepta instalar apps de esa fuente.
-3. Agrega tus sitios en Ajustes, Extensiones.
+1. En la tienda del televisor instala [Downloader](https://play.google.com/store/apps/details?id=com.esaba.downloader).
+2. Ábrela, escribe `is.gd/orionstream` y dale OK. Esa dirección baja siempre la última [versión](https://github.com/SantiagoAgudelo369/orion-stream/releases).
+3. Cuando el televisor lo pida, prende el permiso de Downloader, vuelve y dale Instalar.
+4. Abre Orión Stream. Si otro televisor de la familia ya la tiene, escribe los seis números que salen allá en Ajustes, «Ponerla en otro televisor», y quedan los mismos sitios. También se agregan en Ajustes, Extensiones.
 
-Funciona desde Android 6. Está probada en Android TV 10.
+La app se actualiza sola. Baja la versión nueva cuando nadie está viendo nada y la ofrece al abrir; desde Android 12 entra sin preguntar.
+
+Instala desde Android 6. Está probada en Android TV 10, 11 y 14.
 
 ## Compilar
 

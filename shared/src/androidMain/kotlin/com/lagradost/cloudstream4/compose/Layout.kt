@@ -24,7 +24,12 @@ value class DeviceLayout(private val value: Int) {
             val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager?
             // AFT = Fire TV
             val model = Build.MODEL.lowercase()
-            return uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION || Build.MODEL.contains(
+            // Orión: hay cajitas de televisor que no se anuncian como tal; las delata tener el inicio de televisor o no
+            // tener pantalla de tocar.
+            val pm = context.packageManager
+            return uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+                pm.hasSystemFeature("android.software.leanback") || !pm.hasSystemFeature("android.hardware.touchscreen") ||
+                Build.MODEL.contains(
                 "AFT"
             ) || model.contains("firestick") || model.contains("fire tv") || model.contains("chromecast")
         }

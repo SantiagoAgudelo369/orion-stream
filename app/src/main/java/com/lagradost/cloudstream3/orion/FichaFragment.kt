@@ -68,6 +68,9 @@ internal class FichaEstado : ViewModel() {
     /** Título de la guía que todavía no se sabe en qué sitio está. */
     var sinSitio = false
     var ninguno = false
+
+    /** Se buscó cuando este televisor todavía no tenía sitios. */
+    var sinPoner = false
     var verAlHallar = false
     var url = ""
     var sitio = ""
@@ -197,6 +200,12 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
             estado.sitio = d.apiName
             estado.sinSitio = d.url.isEmpty()
         }
+        // Se buscó cuando este televisor no tenía sitios y ya los tiene: ese «no está» no cuenta.
+        if (estado.sinSitio && estado.sinPoner && !Codigo.sinSitios()) {
+            estado.sinPoner = false
+            estado.ninguno = false
+            estado.busqueda = null
+        }
         v.manos = manos
         // Una extensión pone aquí su propio botón: se usa desde «Más opciones» y no tapa la foto.
         (binding.root as ViewGroup).setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
@@ -241,6 +250,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
             }
             if (r == null) {
                 estado.ninguno = true
+                estado.sinPoner = Codigo.sinSitios()
             } else {
                 estado.sinSitio = false
                 estado.url = r.url
@@ -523,6 +533,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         if (estado.sinSitio || (!hay && fallo == null)) {
             if (!estado.ninguno) l += Accion(VER, "Ver", if (estado.verAlHallar) "apenas aparezca" else "")
             else {
+                if (Codigo.sinSitios()) l += Accion(SITIOS, "Traer tus sitios")
                 l += Accion(OTRA, "Buscar otra vez")
                 l += Accion(BUSCA, "Buscar con otro nombre")
             }
@@ -581,7 +592,8 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         val sitios = Panel.Clase.SITIOS
         if (estado.sinSitio) return if (estado.ninguno) Panel(
             "Dónde verla", emptyList(), sitios,
-            aviso = if (estado.faltaron) "No apareció en los sitios que contestaron. Otros no respondieron: puedes buscar otra vez."
+            aviso = if (Codigo.sinSitios()) "Para verla faltan tus sitios. Se traen con seis números de un televisor que ya los tenga."
+            else if (estado.faltaron) "No apareció en los sitios que contestaron. Otros no respondieron: puedes buscar otra vez."
             else "Todavía no está en ninguno de tus sitios. Cuando la suban aparece aquí."
         ) else Panel("Dónde verla", emptyList(), sitios, aviso = "Buscando en tus sitios…")
         val f = fallo
@@ -680,6 +692,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
                 TEMPORADA -> temporada()
                 AUDIO -> audio()
                 TRAMO -> tramos()
+                SITIOS -> activity?.let { CodigoPagina(it).pide() }
                 OTRA -> if (estado.sinSitio) {
                     buscaSitio()
                     pinta()
@@ -828,6 +841,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         private const val AUDIO = "audio"
         private const val TRAMO = "tramo"
         private const val OTRA = "otra"
+        private const val SITIOS = "sitios"
         private const val BUSCA = "busca"
         private const val MAS = "mas"
     }

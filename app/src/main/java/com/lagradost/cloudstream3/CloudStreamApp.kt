@@ -84,6 +84,7 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
         }
 
         AppDebug.isDebug = BuildConfig.DEBUG
+        com.lagradost.cloudstream3.orion.Actualizacion.mira(this)
 
         // Chispa · registra el proveedor nativo legal descargable (Internet Archive) una vez por
         // proceso. Sobrevive al rebuild de onAllPluginsLoaded (distinctBy sobre allProviders) y a

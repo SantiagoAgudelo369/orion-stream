@@ -161,7 +161,7 @@ internal object Donde {
         if (r != null) {
             halladas.put(obra.clave, r)
             Guia.anotaSiEsta(obra, true)
-        } else if (!h.faltaron) Guia.anotaSiEsta(obra, false)
+        } else if (!h.faltaron && sitios.size >= 5) Guia.anotaSiEsta(obra, false)
         h
     }
 

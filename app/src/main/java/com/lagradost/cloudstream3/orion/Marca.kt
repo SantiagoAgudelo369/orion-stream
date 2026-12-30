@@ -30,6 +30,7 @@ internal object Marca {
     val TENUE = 0xFFA3A39E.toInt()
     val LINEA = 0xFF6F6F6A.toInt()
     val CAJA = 0xFF1B1B1A.toInt()
+    val APAGADO = 0xFF3A3A38.toInt()
     val NEGRO = 0xFF000000.toInt()
 
     private val letras = HashMap<Int, Typeface>()
@@ -98,6 +99,33 @@ internal object Marca {
             l.drawCircle(simboloPuntos[i], simboloPuntos[i + 1], simboloPuntos[i + 2], tintaSimbolo)
             i += 3
         }
+        l.restore()
+    }
+
+    private val simboloTramos = floatArrayOf(
+        1.7f, 4.3f, 24.1f, 62.5f, 24.5f, 68.7f, 13.8f, 117f, 16.2f, 119.5f, 66.2f, 110.6f,
+        68.6f, 105.7f, 41.9f, 56.9f, 41.2f, 51.4f, 51.6f, 11f, 49f, 7f, 4.6f, 0.7f
+    )
+
+    /** El símbolo a medio prender: seis líneas, y solo las primeras [cuantas] encendidas. */
+    fun simboloAMedias(l: Canvas, x: Float, y: Float, alto: Float, cuantas: Int) {
+        val k = alto / 134f
+        l.save()
+        l.translate(x, y)
+        l.scale(k, k)
+        l.translate(7f, 7f)
+        lapizSimbolo.strokeWidth = 2.2f
+        for (i in 0 until 6) {
+            lapizSimbolo.color = if (i < cuantas) TINTA else APAGADO
+            l.drawLine(simboloTramos[i * 4], simboloTramos[i * 4 + 1], simboloTramos[i * 4 + 2], simboloTramos[i * 4 + 3], lapizSimbolo)
+        }
+        lapizSimbolo.strokeWidth = 5f
+        lapizSimbolo.color = TINTA
+        for (i in 0 until 7) {
+            tintaSimbolo.color = if (i <= cuantas) TINTA else LINEA
+            l.drawCircle(simboloPuntos[i * 3], simboloPuntos[i * 3 + 1], simboloPuntos[i * 3 + 2] * 0.62f, tintaSimbolo)
+        }
+        tintaSimbolo.color = TINTA
         l.restore()
     }
 
