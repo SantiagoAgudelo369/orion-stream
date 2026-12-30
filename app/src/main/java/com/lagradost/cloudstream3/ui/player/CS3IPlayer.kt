@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.util.Rational
 import android.widget.FrameLayout
@@ -380,6 +381,16 @@ class CS3IPlayer : IPlayer {
                 ?.let { group.mediaTrackGroup to it.formatIndex }
         }
     }
+
+    /** Orión: que la calidad se acomode sola al internet, como recién abierta. */
+    fun calidadAutomatica() {
+        exoPlayer?.trackSelectionParameters = exoPlayer?.trackSelectionParameters?.buildUpon()
+            ?.clearOverridesOfType(TRACK_TYPE_VIDEO)?.clearVideoSizeConstraints()?.build() ?: return
+    }
+
+    /** Si alguien fijó una calidad a mano. */
+    fun calidadFija(): Boolean = exoPlayer?.trackSelectionParameters?.overrides?.values
+        ?.any { it.mediaTrackGroup.type == TRACK_TYPE_VIDEO } == true
 
     override fun setMaxVideoSize(width: Int, height: Int, id: String?) {
         if (id != null) {
@@ -1031,6 +1042,7 @@ class CS3IPlayer : IPlayer {
         writePosition: Long? = null,
         source: PlayerEventSource = PlayerEventSource.Player
     ) {
+        if (recorriendo) return
         val position = writePosition ?: exoPlayer?.currentPosition
 
         getCurrentTimestamp(position)?.let { timestamp ->
@@ -1048,6 +1060,75 @@ class CS3IPlayer : IPlayer {
                 )
             )
         }
+    }
+
+    // ── Orión: recorrer la película viendo cada punto ──────────────────────────────────────────
+
+    /** Mientras se recorre, los saltos son de paso: no se guardan como «por dónde va» ni le avisan a nadie. */
+    var recorriendo = false
+        private set
+    private var asomado = -1L
+    private var pedido = -1L
+    private var salio = 0L
+
+    /** La escena que se pidió todavía no aparece. */
+    val buscaEscena: Boolean get() = recorriendo && asomado >= 0 && SystemClock.elapsedRealtime() - salio > 700L
+
+    /** Si debía estar andando, aunque en este instante esté cargando. */
+    fun quiereAndar(): Boolean = exoPlayer?.playWhenReady == true
+
+    fun cargadoHasta(): Long = exoPlayer?.bufferedPosition ?: 0L
+
+    fun puedeRecorrer(): Boolean = isMediaSeekable && exoPlayer?.let {
+        // Un servidor caído conserva la duración: ahí no hay por dónde moverse, ya se está buscando otro.
+        it.playbackState != Player.STATE_IDLE && it.duration != TIME_UNSET && it.duration > 0 && !it.isCurrentMediaItemLive
+    } == true
+
+    /** Queda quieta y callada. Dice si venía andando. */
+    fun empiezaRecorrido(): Boolean {
+        val exo = exoPlayer ?: return false
+        val andaba = exo.playWhenReady
+        recorriendo = true
+        asomado = -1L
+        exo.playWhenReady = false
+        // La escena más cercana que el video tenga completa: aparece varias veces más rápido que la exacta.
+        exo.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        return andaba
+    }
+
+    /** Muestra la escena de ese punto. Si todavía no aparece la anterior, se queda con el último punto pedido. */
+    fun asoma(ms: Long) {
+        val exo = exoPlayer ?: return
+        pedido = ms
+        val ahora = SystemClock.elapsedRealtime()
+        if (asomado >= 0 && ahora - salio < 2_500L) return
+        asomado = ms
+        salio = ahora
+        exo.seekTo(ms)
+    }
+
+    private fun aparecio() {
+        val tocaba = asomado
+        asomado = -1L
+        if (tocaba >= 0 && pedido != tocaba) asoma(pedido)
+    }
+
+    /** Se deja de recorrer sin mover nada: cambió el episodio o se cerró. */
+    fun dejaRecorrido() {
+        recorriendo = false
+        asomado = -1L
+        exoPlayer?.setSeekParameters(SeekParameters(toleranceBeforeUs, toleranceAfterUs))
+    }
+
+    fun terminaRecorrido(ms: Long, sigue: Boolean) {
+        dejaRecorrido()
+        val exo = exoPlayer ?: return
+        if (kotlin.math.abs(exo.currentPosition - ms) > 1_500L) exo.seekTo(ms)
+        updatedTime(ms, PlayerEventSource.UI)
+        if (!sigue) return
+        // Si falló a mitad del movimiento no se revive el caído: el que lo reemplace arranca andando.
+        if (exo.playbackState == Player.STATE_IDLE) exo.playWhenReady = true
+        else handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)
     }
 
     override fun seekTime(time: Long, source: PlayerEventSource) {
@@ -1816,9 +1897,8 @@ class CS3IPlayer : IPlayer {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     super.onPlaybackStateChanged(playbackState)
                     when (playbackState) {
-                        Player.STATE_READY -> {
-
-                        }
+                        // Si el punto pedido cae en la misma escena que ya se ve, no llega imagen nueva: también vale.
+                        Player.STATE_READY -> if (recorriendo) aparecio()
 
                         Player.STATE_ENDED -> {
                             // Only play next episode if autoplay is on (default)
@@ -1854,6 +1934,7 @@ class CS3IPlayer : IPlayer {
 
                 override fun onRenderedFirstFrame() {
                     super.onRenderedFirstFrame()
+                    if (recorriendo) aparecio()
                     onRenderFirst()
                     updatedTime(source = PlayerEventSource.Player)
                 }

@@ -303,7 +303,7 @@ internal object Servidores {
 internal class TodosLosSitios(
     episodios: List<ResultEpisode>,
     val page: LoadResponse?,
-    private val obra: Obra?,
+    val obra: Obra?,
     val elegida: FichaServerOption? = null,
     private val elegidaEn: Int? = null,
 ) : VideoGenerator<ResultEpisode>(episodios) {
@@ -314,8 +314,10 @@ internal class TodosLosSitios(
     /** El escogido a mano, mientras se esté viendo el episodio para el que se escogió. */
     fun elegidaPara(id: Int?): FichaServerOption? = elegida?.takeIf { id != null && id == elegidaEn }
 
-    var busqueda: Servidores.Busqueda? = null
-        private set
+    private val porEpisodio = java.util.concurrent.ConcurrentHashMap<Int, Servidores.Busqueda>()
+
+    /** La de ese episodio: cerca del final ya se está buscando también la del que sigue. */
+    fun busquedaPara(id: Int?): Servidores.Busqueda? = id?.let { porEpisodio[it] }
 
     override suspend fun generateLinks(
         clearCache: Boolean,
@@ -327,7 +329,7 @@ internal class TodosLosSitios(
     ): Boolean {
         val ep = videos.getOrNull(offset) ?: return false
         val b = Servidores.busca(ep, page, obra, clearCache)
-        busqueda = b
+        porEpisodio[ep.id] = b
         val dados = HashSet<String>()
         val textos = HashSet<String>()
         // Si la búsqueda es la misma que mostró la ficha, el escogido sale de una.

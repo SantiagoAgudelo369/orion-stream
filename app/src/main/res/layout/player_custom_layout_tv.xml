@@ -88,7 +88,7 @@
                 android:fontFamily="@font/redhattext_400"
                 android:includeFontPadding="false"
                 android:lineSpacingExtra="1dp"
-                android:maxLines="6"
+                android:maxLines="14"
                 android:textColor="#DEDED9"
                 android:textSize="17dp"
                 tools:text="La coneja policía Judy Hopps..." />
@@ -282,7 +282,6 @@
                         android:clickable="true"
                         android:contentDescription="@string/go_back_img_des"
                         android:focusable="true"
-                        android:nextFocusDown="@id/player_pause_play"
                         android:src="@drawable/ic_baseline_arrow_back_24"
                         android:tag="@string/tv_no_focus_tag" />
 
@@ -427,6 +426,45 @@
                     android:layout_height="0dp"
                     tools:ignore="ContentDescription" />
             </LinearLayout>
+
+            <!-- Los tiempos y la barra de media3 siguen vivos porque el código los escribe; en el televisor los
+                 reemplaza LineaTiempo, que mueve de a 10 segundos y muestra la escena. -->
+            <TextView
+                android:id="@id/exo_position"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@id/exo_duration"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/time_live"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/player_is_live"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/time_left"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:visibility="gone" />
+
+            <com.lagradost.cloudstream3.ui.player.live.LivePreviewTimeBar
+                android:id="@id/exo_progress"
+                android:layout_width="match_parent"
+                android:layout_height="26dp"
+                android:focusable="false"
+                android:tag="@string/tv_no_focus_tag" />
+
+            <!-- Pausar vive en la tecla OK, sobre la línea del tiempo. -->
+            <com.lagradost.cloudstream3.orion.BotonTexto
+                android:id="@+id/player_pause_play"
+                style="@style/OrionRepTexto"
+                android:contentDescription="@string/orion_rep_pausar"
+                android:focusable="false" />
 
             <!-- Miniatura al arrastrar: el código la apaga en el televisor. Aquí mide 0 y no altera los subtítulos. -->
             <FrameLayout
@@ -666,121 +704,38 @@
                 app:layout_constraintTop_toBottomOf="@id/player_buffering" />
 
             <!--
-                Barra de abajo. Mide siempre 133dp (266 px): el código sube los subtítulos esa altura cuando se
+                Barra de abajo. En un televisor mide 183dp (366 px): el código sube los subtítulos esa altura cuando se
                 ven los controles, y el botón de saltar se apoya encima sin moverse.
             -->
             <LinearLayout
                 android:id="@+id/bottom_player_bar"
                 android:layout_width="match_parent"
-                android:layout_height="133dp"
+                android:layout_height="wrap_content"
+                android:minHeight="183dp"
                 android:gravity="top"
                 android:orientation="vertical"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent">
 
-                <!-- Tiempos y línea. Su borde de abajo queda a 62dp (124 px) del borde de la pantalla. -->
+                <!-- Tiempos, línea y lo que hace cada tecla. -->
                 <androidx.constraintlayout.widget.ConstraintLayout
                     android:id="@+id/player_video_bar"
                     android:layout_width="match_parent"
-                    android:layout_height="66dp"
+                    android:layout_height="wrap_content"
                     android:layoutDirection="ltr">
 
-                    <TextView
-                        android:id="@id/exo_position"
-                        android:layout_width="wrap_content"
+                    <com.lagradost.cloudstream3.orion.LineaTiempo
+                        android:id="@+id/orion_rep_linea"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="48dp"
-                        android:layout_marginBottom="36dp"
-                        android:focusable="false"
-                        android:fontFamily="@font/redhattext_600"
-                        android:fontFeatureSettings="tnum"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:textColor="#F4F4F2"
-                        android:textSize="26dp"
-                        app:layout_constraintBottom_toBottomOf="parent"
-                        app:layout_constraintStart_toStartOf="parent"
-                        tools:text="50:36" />
-
-                    <TextView
-                        android:id="@id/exo_duration"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="48dp"
-                        android:layout_marginBottom="38dp"
-                        android:focusable="false"
-                        android:fontFamily="@font/redhattext_400"
-                        android:fontFeatureSettings="tnum"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:textColor="#D3D3CE"
-                        android:textSize="18.5dp"
-                        app:layout_constraintBottom_toBottomOf="parent"
-                        app:layout_constraintEnd_toEndOf="parent" />
-
-                    <TextView
-                        android:id="@+id/time_live"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="48dp"
-                        android:layout_marginBottom="38dp"
-                        android:focusable="false"
-                        android:fontFamily="@font/redhattext_500"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:text="@string/player_is_live"
-                        android:textColor="#D3D3CE"
-                        android:textSize="18.5dp"
-                        android:visibility="gone"
-                        app:layout_constraintBottom_toBottomOf="parent"
-                        app:layout_constraintEnd_toEndOf="parent" />
-
-                    <TextView
-                        android:id="@+id/time_left"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="48dp"
-                        android:layout_marginBottom="38dp"
-                        android:focusable="false"
-                        android:fontFamily="@font/redhattext_400"
-                        android:fontFeatureSettings="tnum"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:textColor="#D3D3CE"
-                        android:textSize="18.5dp"
-                        android:visibility="gone"
-                        app:layout_constraintBottom_toBottomOf="parent"
-                        app:layout_constraintEnd_toEndOf="parent"
-                        tools:text="-57:20"
-                        tools:visibility="visible" />
-
-                    <!--
-                        Línea de 96 a 1824 px. DefaultTimeBar deja a cada lado media caja del punto (13dp), y por
-                        eso el margen es de 35dp y no de 48dp. Se ancla arriba: media3 puede cambiarle el margen
-                        de abajo. El centro queda a 169 px del borde, y el punto se apoya en los 156 px.
-                    -->
-                    <com.lagradost.cloudstream3.ui.player.live.LivePreviewTimeBar
-                        android:id="@id/exo_progress"
-                        android:layout_width="0dp"
-                        android:layout_height="26dp"
-                        android:layout_marginStart="35dp"
-                        android:layout_marginTop="30.5dp"
-                        android:layout_marginEnd="35dp"
-                        android:defaultFocusHighlightEnabled="false"
                         android:nextFocusUp="@id/skip_chapter_button"
-                        android:nextFocusDown="@id/player_pause_play"
+                        android:nextFocusDown="@id/orion_rep_volver"
                         android:tag="@string/tv_no_focus_tag"
-                        app:bar_height="3dp"
-                        app:buffered_color="#8F8F8A"
+                        app:layout_constraintBottom_toBottomOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"
                         app:layout_constraintStart_toStartOf="parent"
-                        app:layout_constraintTop_toTopOf="parent"
-                        app:played_color="#F4F4F2"
-                        app:scrubber_drawable="@drawable/orion_rep_punto"
-                        app:touch_target_height="26dp"
-                        app:unplayed_color="#6F6F6A"
-                        tools:targetApi="o" />
+                        app:layout_constraintTop_toTopOf="parent" />
                 </androidx.constraintlayout.widget.ConstraintLayout>
 
                 <!-- Fila de opciones, a 58 px del borde. Si no caben todas, se desliza. -->
@@ -789,12 +744,15 @@
                     android:layout_width="match_parent"
                     android:layout_height="38dp"
                     android:clipToPadding="false"
+                    android:defaultFocusHighlightEnabled="false"
                     android:fadingEdgeLength="35dp"
+                    android:focusable="false"
                     android:overScrollMode="never"
                     android:paddingStart="38dp"
                     android:paddingEnd="38dp"
                     android:requiresFadingEdge="horizontal"
-                    android:scrollbars="none">
+                    android:scrollbars="none"
+                    tools:targetApi="o">
 
                     <LinearLayout
                         android:id="@+id/player_lock_holder"
@@ -803,16 +761,16 @@
                         android:baselineAligned="false"
                         android:orientation="horizontal">
 
+                        <!-- Solo sale después de un salto largo: «Volver a 52:10». -->
                         <com.lagradost.cloudstream3.orion.BotonTexto
-                            android:id="@+id/player_pause_play"
+                            android:id="@+id/orion_rep_volver"
                             style="@style/OrionRepTexto"
-                            android:contentDescription="@string/orion_rep_pausar"
-                            android:focusableInTouchMode="true"
-                            android:minWidth="73dp"
-                            android:nextFocusLeft="@id/player_pause_play"
+                            android:contentDescription="@string/orion_rep_volver"
+                            android:nextFocusLeft="@id/orion_rep_volver"
                             android:nextFocusRight="@id/player_go_forward"
-                            android:nextFocusUp="@id/exo_progress"
-                            android:nextFocusDown="@id/player_go_forward" />
+                            android:nextFocusUp="@id/orion_rep_linea"
+                            android:nextFocusDown="@id/orion_rep_volver"
+                            android:visibility="gone" />
 
                         <LinearLayout
                             android:id="@+id/player_go_forward_root"
@@ -824,10 +782,10 @@
                                 android:id="@+id/player_go_forward"
                                 style="@style/OrionRepTexto"
                                 android:contentDescription="@string/next_episode"
-                                android:nextFocusLeft="@id/player_pause_play"
+                                android:nextFocusLeft="@id/orion_rep_volver"
                                 android:nextFocusRight="@id/player_episodes_button"
-                                android:nextFocusUp="@id/exo_progress"
-                                android:nextFocusDown="@id/player_episodes_button" />
+                                android:nextFocusUp="@id/orion_rep_linea"
+                                android:nextFocusDown="@id/player_go_forward" />
                         </LinearLayout>
 
                         <LinearLayout
@@ -841,55 +799,73 @@
                                 style="@style/OrionRepTexto"
                                 android:contentDescription="@string/episodes"
                                 android:nextFocusLeft="@id/player_go_forward"
-                                android:nextFocusRight="@id/player_tracks_btt"
-                                android:nextFocusUp="@id/exo_progress"
-                                android:nextFocusDown="@id/player_tracks_btt" />
+                                android:nextFocusRight="@id/orion_rep_info"
+                                android:nextFocusUp="@id/orion_rep_linea"
+                                android:nextFocusDown="@id/player_episodes_button" />
                         </LinearLayout>
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/player_tracks_btt"
-                            style="@style/OrionRepOpcion"
+                        <com.lagradost.cloudstream3.orion.BotonTexto
+                            android:id="@+id/orion_rep_info"
+                            style="@style/OrionRepTexto"
+                            android:contentDescription="@string/orion_rep_info"
                             android:nextFocusLeft="@id/player_episodes_button"
                             android:nextFocusRight="@id/player_sources_btt"
-                            android:nextFocusUp="@id/exo_progress"
-                            android:nextFocusDown="@id/player_sources_btt"
-                            android:text="@string/orion_rep_sonido" />
+                            android:nextFocusUp="@id/orion_rep_linea"
+                            android:nextFocusDown="@id/orion_rep_info" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/player_sources_btt"
                             style="@style/OrionRepOpcion"
+                            android:nextFocusLeft="@id/orion_rep_info"
+                            android:nextFocusRight="@id/orion_rep_subtitulos"
+                            android:nextFocusUp="@id/orion_rep_linea"
+                            android:nextFocusDown="@id/player_sources_btt"
+                            android:text="@string/orion_rep_servidor" />
+
+                        <com.lagradost.cloudstream3.orion.BotonTexto
+                            android:id="@+id/orion_rep_subtitulos"
+                            style="@style/OrionRepTexto"
+                            android:contentDescription="@string/orion_rep_subtitulos"
+                            android:nextFocusLeft="@id/player_sources_btt"
+                            android:nextFocusRight="@id/player_tracks_btt"
+                            android:nextFocusUp="@id/orion_rep_linea"
+                            android:nextFocusDown="@id/orion_rep_subtitulos" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/player_tracks_btt"
+                            style="@style/OrionRepOpcion"
+                            android:nextFocusLeft="@id/orion_rep_subtitulos"
+                            android:nextFocusRight="@id/player_resize_btt"
+                            android:nextFocusUp="@id/orion_rep_linea"
+                            android:nextFocusDown="@id/player_tracks_btt"
+                            android:text="@string/orion_rep_sonido" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/player_resize_btt"
+                            style="@style/OrionRepOpcion"
                             android:nextFocusLeft="@id/player_tracks_btt"
                             android:nextFocusRight="@id/player_speed_btt"
-                            android:nextFocusUp="@id/exo_progress"
-                            android:nextFocusDown="@id/player_speed_btt"
-                            android:text="@string/orion_rep_servidor" />
+                            android:nextFocusUp="@id/orion_rep_linea"
+                            android:nextFocusDown="@id/player_resize_btt"
+                            android:text="@string/orion_rep_pantalla" />
 
                         <!-- El texto lo pone el código: Velocidad (1.00x). -->
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/player_speed_btt"
                             style="@style/OrionRepOpcion"
-                            android:nextFocusLeft="@id/player_sources_btt"
-                            android:nextFocusRight="@id/player_resize_btt"
-                            android:nextFocusUp="@id/exo_progress"
-                            android:nextFocusDown="@id/player_resize_btt"
-                            tools:text="Velocidad (1.00x)" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/player_resize_btt"
-                            style="@style/OrionRepOpcion"
-                            android:nextFocusLeft="@id/player_speed_btt"
+                            android:nextFocusLeft="@id/player_resize_btt"
                             android:nextFocusRight="@id/player_subtitle_offset_btt"
-                            android:nextFocusUp="@id/exo_progress"
-                            android:nextFocusDown="@id/player_subtitle_offset_btt"
-                            android:text="@string/orion_rep_pantalla" />
+                            android:nextFocusUp="@id/orion_rep_linea"
+                            android:nextFocusDown="@id/player_speed_btt"
+                            tools:text="Velocidad (1.00x)" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/player_subtitle_offset_btt"
                             style="@style/OrionRepOpcion"
-                            android:nextFocusLeft="@id/player_resize_btt"
+                            android:nextFocusLeft="@id/player_speed_btt"
                             android:nextFocusRight="@id/player_skip_op"
-                            android:nextFocusUp="@id/exo_progress"
-                            android:nextFocusDown="@id/player_skip_op"
+                            android:nextFocusUp="@id/orion_rep_linea"
+                            android:nextFocusDown="@id/player_subtitle_offset_btt"
                             android:text="@string/subtitle_offset"
                             android:visibility="gone"
                             tools:visibility="visible" />
@@ -899,8 +875,8 @@
                             style="@style/OrionRepOpcion"
                             android:nextFocusLeft="@id/player_subtitle_offset_btt"
                             android:nextFocusRight="@id/player_restart"
-                            android:nextFocusUp="@id/exo_progress"
-                            android:nextFocusDown="@id/player_restart"
+                            android:nextFocusUp="@id/orion_rep_linea"
+                            android:nextFocusDown="@id/player_skip_op"
                             android:text="@string/orion_rep_saltar_intro" />
 
                         <LinearLayout
@@ -915,8 +891,8 @@
                                 android:contentDescription="@string/orion_rep_desde_el_principio"
                                 android:nextFocusLeft="@id/player_skip_op"
                                 android:nextFocusRight="@id/download_header_toggle"
-                                android:nextFocusUp="@id/exo_progress"
-                                android:nextFocusDown="@id/download_header_toggle" />
+                                android:nextFocusUp="@id/orion_rep_linea"
+                                android:nextFocusDown="@id/player_restart" />
                         </LinearLayout>
 
                         <LinearLayout
@@ -931,15 +907,15 @@
                                 android:contentDescription="@string/torrent_singular"
                                 android:nextFocusLeft="@id/player_restart"
                                 android:nextFocusRight="@id/player_compressor_btt"
-                                android:nextFocusUp="@id/exo_progress"
-                                android:nextFocusDown="@id/player_compressor_btt" />
+                                android:nextFocusUp="@id/orion_rep_linea"
+                                android:nextFocusDown="@id/download_header_toggle" />
                         </LinearLayout>
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/player_compressor_btt"
                             style="@style/OrionRepOpcion"
                             android:nextFocusLeft="@id/download_header_toggle"
-                            android:nextFocusUp="@id/exo_progress"
+                            android:nextFocusUp="@id/orion_rep_linea"
                             android:text="@string/compressor" />
 
                         <!-- Segundo contenedor sin espacio: bloqueo, girar y el siguiente episodio del teléfono. -->
@@ -976,8 +952,7 @@
                 android:layout_width="170dp"
                 android:layout_marginEnd="48dp"
                 android:layout_marginBottom="6dp"
-                android:nextFocusLeft="@id/player_pause_play"
-                android:nextFocusDown="@id/exo_progress"
+                android:nextFocusDown="@id/orion_rep_linea"
                 android:visibility="gone"
                 app:layout_constraintBottom_toTopOf="@id/bottom_player_bar"
                 app:layout_constraintEnd_toEndOf="parent"

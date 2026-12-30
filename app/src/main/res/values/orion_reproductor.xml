@@ -9,10 +9,13 @@
     <string name="orion_rep_sin_internet" translatable="false">El televisor se quedó sin internet.\nSigue solo apenas vuelva, donde ibas.</string>
     <string name="orion_rep_otro_servidor" translatable="false">Ese servidor falló. Probando otro.</string>
     <string name="orion_rep_sin_servidor" translatable="false">Ningún servidor pudo abrirla. Prueba otra vez en un rato.</string>
-    <string name="orion_rep_sonido" translatable="false">Idioma del sonido</string>
+    <string name="orion_rep_sonido" translatable="false">Sonido</string>
     <string name="orion_rep_calidad" translatable="false">Calidad</string>
     <string name="orion_rep_sonido_calidad" translatable="false">Sonido y calidad</string>
-    <string name="orion_rep_servidor" translatable="false">Servidor y subtítulos</string>
+    <string name="orion_rep_servidor" translatable="false">Idioma y servidor</string>
+    <string name="orion_rep_subtitulos" translatable="false">Subtítulos</string>
+    <string name="orion_rep_info" translatable="false">Reseña y reparto</string>
+    <string name="orion_rep_volver" translatable="false">Volver</string>
     <string name="orion_rep_pantalla" translatable="false">Pantalla</string>
     <string name="orion_rep_pantalla_estirada" translatable="false">Pantalla estirada</string>
     <string name="orion_rep_pantalla_acercada" translatable="false">Pantalla acercada</string>

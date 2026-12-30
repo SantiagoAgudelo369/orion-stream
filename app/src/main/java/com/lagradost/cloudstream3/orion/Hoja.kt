@@ -21,6 +21,7 @@ internal class Hoja(
     private val opciones: List<Opcion>,
     private val inicial: Int = 0,
     private val nota: String = "",
+    private val ancho: Float = 880f,
     private val alCerrar: () -> Unit = {},
 ) {
     class Opcion(val nombre: String, val dato: String = "", val marcada: Boolean = false, val hace: () -> Unit)
@@ -112,14 +113,14 @@ internal class Hoja(
             fondo.alpha = 158
             l.drawRect(0f, 0f, Marca.ANCHO, h, fondo)
             fondo.alpha = 255
-            val izq = Marca.ANCHO - ANCHO
+            val izq = Marca.ANCHO - ancho
             l.drawRect(izq, 0f, Marca.ANCHO, h, fondo)
-            val renglones = Marca.parejos(titulo, cabeza, ANCHO - 140f, 3)
+            val renglones = Marca.parejos(titulo, cabeza, ancho - 140f, 3)
             var y = 84f
             renglones.forEach { l.drawText(it, izq + 70f, y + Marca.base(62f, 52f), cabeza); y += 62f }
             if (nota.isNotEmpty()) {
                 y += 14f
-                Marca.renglones(nota, pie, ANCHO - 140f, if (opciones.size == 1) 14 else 4).forEach {
+                Marca.renglones(nota, pie, ancho - 140f, if (opciones.size == 1) 14 else 4).forEach {
                     l.drawText(it, izq + 70f, y + Marca.base(46f, 33f), pie); y += 46f
                 }
             }
@@ -151,7 +152,6 @@ internal class Hoja(
     }
 
     private companion object {
-        const val ANCHO = 880f
         const val FILA = 88f
     }
 }

@@ -36,6 +36,7 @@ import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Format.NO_VALUE
@@ -73,6 +74,9 @@ import com.lagradost.cloudstream3.isLiveStream
 import com.lagradost.cloudstream3.isMovieType
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.orion.Abrir
+import com.lagradost.cloudstream3.orion.Hoja
+import com.lagradost.cloudstream3.orion.Informacion
 import com.lagradost.cloudstream3.orion.TodosLosSitios
 import com.lagradost.cloudstream3.orion.Sitios
 import com.lagradost.cloudstream3.orion.Idiomas
@@ -343,11 +347,15 @@ class GeneratorPlayer : FullScreenPlayer() {
         abrioSinLatino = 0L
         prefiere(link.first?.let(Idiomas::de))
         loadLink(link, true)
+        linea?.let { if (!it.isFocused) it.explica = explica(R.id.player_sources_btt) }
     }
 
     // ── Orión: el latino primero ───────────────────────────────────────────────────────────────
     private val todos: TodosLosSitios?
         get() = if (::viewModel.isInitialized) viewModel.generator as? TodosLosSitios else null
+
+    /** La búsqueda de servidores de lo que se está viendo. */
+    private val busqueda get() = todos?.busquedaPara(viewModel.state.generatorState?.id)
 
     /** El servidor que se escogió a mano en la ficha, si es para lo que se está abriendo y no ha fallado. */
     private val escogida get() = if (yaEsperoOtro) null else todos?.elegidaPara(viewModel.state.generatorState?.id)
@@ -429,20 +437,21 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     /** Arrancó con otro idioma y el latino apareció después: si apenas empieza, se cambia solo. */
     private fun miraSiLlegoLatino() {
-        if (isPlayerActive.get() && porProbar().count { Idiomas.esElQueQueria(it.link.first) } > REPUESTOS) todos?.busqueda?.descansa(true)
+        if (isPlayerActive.get() && porProbar().count { Idiomas.esElQueQueria(it.link.first) } > REPUESTOS) busqueda?.descansa(true)
         if (abrioSinLatino == 0L || !isPlayerActive.get()) return
         val mejor = porProbar().firstOrNull { Idiomas.esElQueQueria(it.link.first) } ?: return
         val hace = SystemClock.elapsedRealtime() - abrioSinLatino
         abrioSinLatino = 0L
         if (hace < CAMBIA_SOLO) {
             showToast("Apareció en latino. Cambiando.", Toast.LENGTH_SHORT)
-            loadLink(mejor.link, true)
-        } else showToast("Ya está en latino: escógela en Servidor y subtítulos.", Toast.LENGTH_LONG)
+            // Si está en pausa, o leyendo la reseña, se cambia quieta.
+            loadLink(mejor.link, true, quiereAndar())
+        } else showToast("Ya está en latino: escógela en «${getString(R.string.orion_rep_servidor)}».", Toast.LENGTH_LONG)
     }
 
     /** El que sonaba falló y todavía hay sitios por contestar: se espera otro igual antes de cambiar de idioma. */
     private fun esperaOtro(): Boolean {
-        if (todos?.busqueda?.termino != false || yaEsperoOtro) return false
+        if (busqueda?.termino != false || yaEsperoOtro) return false
         yaEsperoOtro = true
         isPlayerActive.set(false)
         binding?.playerLoadingOverlay?.isVisible = true
@@ -454,12 +463,17 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     /** Cómo se lee cada servidor en la lista: idioma, calidad, sitio y servidor. */
     private fun comoSeLee(link: ExtractorLink): String? =
-        todos?.busqueda?.opciones()?.firstOrNull { it.link.url == link.url }?.let { o ->
+        busqueda?.opciones()?.firstOrNull { it.link.url == link.url }?.let { o ->
             listOf(Sitios.idioma(o), Sitios.calidad(o), o.origin, Sitios.servidor(o)).distinct().joinToString(",  ")
         }
 
     override fun playerStatusChanged() {
         super.playerStatusChanged()
+        // Apenas se ve la imagen: antes de eso todavía no hay minuto que decir.
+        if (retoma && currentPlayerStatus == CSPlayerLoading.IsPlaying && (player.getDuration() ?: 0L) > 0L) {
+            retoma = false
+            asomaControles()
+        }
         if (player.getIsPlaying()) {
             viewModel.forceClearCache = false
         } else if (currentPlayerStatus == CSPlayerLoading.IsPaused) {
@@ -471,6 +485,9 @@ class GeneratorPlayer : FullScreenPlayer() {
             }
         }
     }
+
+    /** Se abrió a la mitad, donde se había quedado. */
+    private var retoma = false
 
     private fun noSubtitles(): Boolean {
         return setSubtitles(null, true)
@@ -763,14 +780,14 @@ class GeneratorPlayer : FullScreenPlayer() {
             val subtitles = viewModel.state.subtitles
             // The position of a live stream only makes sense in the source that it comes from
             val isLive = (currentMeta as? ResultEpisode)?.tvType?.isLiveStream() == true
+            val desde = if (sameEpisode && !isLive) null else if (isNextEpisode) 0L else getPos()
+            if (desde != null) retoma = desde > 60_000L
             player.loadPlayer(
                 ctx,
                 sameEpisode,
                 url,
                 uri,
-                startPosition = if (sameEpisode && !isLive) null else {
-                    if (isNextEpisode) 0L else getPos()
-                },
+                startPosition = desde,
                 subtitles,
                 (if (sameEpisode) currentSelectedSubtitles else null) ?: getAutoSelectSubtitle(
                     subtitles, settings = true, downloads = true
@@ -1247,8 +1264,190 @@ class GeneratorPlayer : FullScreenPlayer() {
         }
 
 
+    // ── Orión: las listas del reproductor, iguales a las de la ficha ───────────────────────────
+
+    /** Todos los servidores que contestaron, el latino primero. OK en uno lo abre en el mismo minuto. */
+    private fun hojaServidores() {
+        val l = viewModel.state.sortLinks(currentQualityProfile).filter { it.shouldUseLink || it.link == currentSelectedLink }
+        // Alguien está mirando la lista: que sigan llegando.
+        busqueda?.descansa(false)
+        val o = busqueda?.opciones().orEmpty().associateBy { it.link.url }
+        hoja(
+            "Idioma y servidor", l.map { d ->
+                val (link, uri) = d.link
+                val f = link?.let { o[it.url] }
+                val suena = d.link == currentSelectedLink
+                val donde = f?.let { x -> listOf(x.origin, Sitios.servidor(x)).distinctBy { Frases.normal(it) }.joinToString(", ") }.orEmpty()
+                Hoja.Opcion(
+                    if (f != null) listOf(Sitios.idioma(f), Sitios.calidad(f).takeIf { it != "Sin dato" }?.lowercase()).filterNotNull().joinToString(", ")
+                    else link?.name ?: uri?.name ?: "Este",
+                    donde.ifEmpty { Qualities.getStringByInt(link?.quality) }, marcada = suena
+                ) { if (!suena) loadPickedLink(d.link) }
+            }, l.indexOfFirst { it.link == currentSelectedLink },
+            if (busqueda?.termino == false) "Siguen llegando servidores. Escoge uno y sigue en el mismo minuto."
+            else "Escoge uno y sigue en el mismo minuto.", 1080f
+        ) { selectSourceDialog = it }
+    }
+
+    override fun muestraSubtitulos() {
+        if (linea == null) return super.muestraSubtitulos()
+        onPlayerInteraction()
+        currentSelectedSubtitles = player.getCurrentPreferredSubtitle()
+        val puesto = currentSelectedSubtitles
+        val l = sortSubs(viewModel.state.subtitles)
+        val andaba = quiereAndar()
+        fun sigue() {
+            if (andaba) player.handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)
+        }
+        fun pon(s: SubtitleData?) {
+            // Los que vienen por aparte necesitan que el video se vuelva a abrir, en el mismo minuto.
+            if (if (s == null) noSubtitles() else setSubtitles(s, true)) currentSelectedLink?.let { loadLink(it, true, andaba) }
+        }
+
+        val opciones = ArrayList<Hoja.Opcion>()
+        opciones += Hoja.Opcion("Sin subtítulos", marcada = puesto == null) { if (puesto != null) pon(null) }
+        val repetidos = HashMap<String, Int>()
+        l.forEach { s ->
+            // Los que vienen dentro del video traen aparte su apellido: «Latinoamérica», «Forzados».
+            val apellido = s.nameSuffix.html().toString().trim().takeIf { it.isNotEmpty() && it.toIntOrNull() == null }
+            val nombre = Idiomas.nombreDeSubtitulo(s.getIETF_tag(), listOfNotNull(s.originalName.html().toString(), apellido).joinToString(" "))
+            val va = (repetidos[nombre] ?: 0) + 1
+            repetidos[nombre] = va
+            opciones += Hoja.Opcion(
+                if (va > 1) "$nombre $va" else nombre,
+                when (s.origin) {
+                    SubtitleOrigin.URL -> ""
+                    SubtitleOrigin.DOWNLOADED_FILE -> "descargado"
+                    SubtitleOrigin.EMBEDDED_IN_VIDEO -> apellido ?: "del video"
+                }, marcada = s == puesto
+            ) { if (s != puesto) pon(s) }
+        }
+        if (subsProvidersIsActive) opciones += Hoja.Opcion("Buscar en internet") {
+            val c = context ?: return@Opcion
+            esperaOtraPantalla = true
+            openOnlineSubPicker(c, viewModel.state.generatorState?.response) { sigue() }
+        }
+        if (puesto != null && playerBinding?.playerSubtitleOffsetBtt?.isVisible == true)
+            opciones += Hoja.Opcion("Adelantarlos o atrasarlos") {
+                esperaOtraPantalla = true
+                showSubtitleOffsetDialog()
+                selectSubtitlesDialog?.setOnDismissListener {
+                    selectSubtitlesDialog = null
+                    activity?.hideSystemUI()
+                    sigue()
+                }
+            }
+        opciones += Hoja.Opcion("Tamaño y color") {
+            safe {
+                esperaOtraPantalla = true
+                SubtitlesFragmentDialog2().apply {
+                    systemBarsAddPadding = true
+                    lifecycle.addObserver(LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_DESTROY) sigue() })
+                }.show(parentFragmentManager, "SubtitleSettings")
+            }
+        }
+        if (puesto != null) opciones += Hoja.Opcion("Se ven letras raras") {
+            esperaOtraPantalla = true
+            hojaLetras(::sigue)
+        }
+        hoja(
+            "Subtítulos", opciones, l.indexOf(puesto) + 1,
+            if (l.isEmpty()) "Este servidor no trae subtítulos." else ""
+        ) { selectSourceDialog = it }
+    }
+
+    /** Un subtítulo guardado con otro alfabeto daña las tildes y la ñ: aquí se le dice cuál es. */
+    private fun hojaLetras(sigue: () -> Unit) {
+        val a = activity ?: return sigue()
+        val ajustes = PreferenceManager.getDefaultSharedPreferences(a)
+        val nombres = resources.getStringArray(R.array.subtitles_encoding_list)
+        val valores = resources.getStringArray(R.array.subtitles_encoding_values)
+        val hoy = valores.indexOf(ajustes.getString(getString(R.string.subtitles_encoding_key), null)).coerceAtLeast(0)
+        val d = Hoja(a, "Letras del subtítulo", nombres.mapIndexed { i, n ->
+            Hoja.Opcion(n, marcada = i == hoy) {
+                ajustes.edit { putString(getString(R.string.subtitles_encoding_key), valores[i]) }
+                updateForcedEncoding(a)
+                player.seekTime(-1)
+            }
+        }, hoy, "Prueba hasta que las tildes y la ñ se vean bien.") {
+            selectSourceDialog = null
+            sigue()
+        }.muestra()
+        if (d == null) sigue() else selectSourceDialog = d
+    }
+
+    /** En qué idioma suena y qué tan nítida se ve: solo lo que este video deja escoger. */
+    private fun hojaSonidoYCalidad() {
+        val t = player.getVideoTracks()
+        val opciones = ArrayList<Hoja.Opcion>()
+        var aqui = -1
+        val ambas = t.allAudioTracks.size > 1 && t.allVideoTracks.size > 1
+        if (t.allAudioTracks.size > 1) t.allAudioTracks.forEach { p ->
+            val suena = p.id == t.currentAudioTrack?.id && p.formatIndex == t.currentAudioTrack?.formatIndex
+            if (suena) aqui = opciones.size
+            opciones += Hoja.Opcion(Idiomas.nombre(p), if ((p.channelCount ?: 0) > 2) "sonido envolvente" else "sonido", marcada = suena) {
+                if (!suena) player.setPreferredAudioTrack(p.language, p.id, p.formatIndex)
+            }
+        }
+        val p = player as? CS3IPlayer
+        if (t.allVideoTracks.size > 1 && p != null) {
+            val fija = p.calidadFija()
+            if (aqui < 0) aqui = opciones.size
+            val ahora = t.currentVideoTrack?.height?.takeIf { it > 0 && !fija }?.let { "ahora ${it}p" }
+            opciones += Hoja.Opcion("Automática", ahora ?: if (ambas) "calidad" else "", marcada = !fija) { p.calidadAutomatica() }
+            t.allVideoTracks.filter { (it.height ?: 0) > 0 }.sortedByDescending { it.height }.distinctBy { it.height }.forEach { v ->
+                opciones += Hoja.Opcion("${v.height}p", if (ambas) "calidad" else "", marcada = fija && v.id == t.currentVideoTrack?.id) {
+                    player.setMaxVideoSize(v.width ?: NO_VALUE, v.height ?: NO_VALUE, v.id)
+                }
+            }
+        }
+        val titulo = when {
+            t.allAudioTracks.size <= 1 -> R.string.orion_rep_calidad
+            t.allVideoTracks.size <= 1 -> R.string.orion_rep_sonido
+            else -> R.string.orion_rep_sonido_calidad
+        }
+        hoja(getString(titulo), opciones, aqui) { selectTrackDialog = it }
+    }
+
+    override fun muestraInformacion() {
+        val a = activity as? MainActivity ?: return
+        onPlayerInteraction()
+        val andaba = quiereAndar()
+        player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
+        selectSourceDialog = Informacion(
+            a, todos?.obra, viewModel.state.generatorState?.response, currentMeta as? ResultEpisode,
+            abre = { o ->
+                // Se cierra la película, que queda guardada donde iba, y se abre la ficha de la otra.
+                a.popCurrentPage("FullScreenPlayer")
+                a.window.decorView.postDelayed({ Abrir.obra(a, o) }, 250L)
+            }
+        ) {
+            selectSourceDialog = null
+            if (andaba) player.handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)
+            activity?.hideSystemUI()
+        }.muestra()
+    }
+
+    override fun explica(id: Int): String = when (id) {
+        R.id.player_go_forward -> (nextMeta as? ResultEpisode)?.let { e ->
+            Episodios.nombre(e)?.let { "Sigue el episodio ${e.episode}: $it." }
+        } ?: super.explica(id)
+
+        R.id.player_sources_btt -> currentSelectedLink?.first?.let(Idiomas::de)?.let {
+            "Ahora va ${Idiomas.dicho(it)}. Si se traba o la quieres en otro idioma, cámbialo aquí."
+        } ?: super.explica(id)
+
+        R.id.player_tracks_btt -> when (player.getVideoTracks().allAudioTracks.size) {
+            0, 1 -> "Qué tan nítida se ve. Si tu internet está lento, bájala."
+            else -> super.explica(id)
+        }
+
+        else -> super.explica(id)
+    }
+
     override fun showMirrorsDialogue() {
         onPlayerInteraction()
+        if (linea != null) return hojaServidores()
         try {
             currentSelectedSubtitles = player.getCurrentPreferredSubtitle()
             //println("CURRENT SELECTED :$currentSelectedSubtitles of $currentSubs")
@@ -1659,6 +1858,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     override fun showTracksDialogue() {
         onPlayerInteraction()
+        if (linea != null) return hojaSonidoYCalidad()
         try {
             //println("CURRENT SELECTED :$currentSelectedSubtitles of $currentSubs")
             context?.let { ctx ->
@@ -1819,7 +2019,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     override fun playerError(exception: Throwable) {
-        todos?.busqueda?.descansa(false)
+        busqueda?.descansa(false)
         currentSelectedLink?.let { link ->
             viewModel.modifyState { this.addError(link) }
         }
@@ -1920,6 +2120,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         limite?.cancel()
         abrioSinLatino = if (todos == null || e != null || Idiomas.esElQueQueria(firstAvailableLink.first)) 0L
         else SystemClock.elapsedRealtime()
+        hayInformacion(todos?.obra != null || viewModel.state.generatorState?.response != null)
         loadLink(firstAvailableLink, false)
         cuentaLoQueBusca()
         showPlayerMetadata()
@@ -2008,7 +2209,7 @@ class GeneratorPlayer : FullScreenPlayer() {
     }
 
     override fun hasNextMirror(): Boolean {
-        return getNextLink() != null || (todos?.busqueda?.termino == false && !yaEsperoOtro)
+        return getNextLink() != null || (busqueda?.termino == false && !yaEsperoOtro)
     }
 
     override fun nextMirror() {
@@ -2019,12 +2220,12 @@ class GeneratorPlayer : FullScreenPlayer() {
             return
         }
 
-        loadLink(nextLink.link, true)
+        loadLink(nextLink.link, true, linea == null || quiereAndar())
     }
 
     override fun onDestroy() {
         Idiomas.escogido = null
-        todos?.busqueda?.descansa(false)
+        busqueda?.descansa(false)
         ResultFragment.updateUI()
         currentVerifyLink?.cancel()
         super.onDestroy()
@@ -2595,7 +2796,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                         playerBinding?.skipChapterButton?.isVisible = false
                         if (!isShowing) {
                             // Automatically return focus to play pause
-                            playerBinding?.playerPausePlay?.requestFocus()
+                            enfoca()
                         }
                     }
                 })
@@ -2664,7 +2865,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 if (!tele) playerEpisodeList.setRecycledViewPool(EpisodeAdapter.sharedPool)
                 playerEpisodeList.adapter = if (tele) Episodios.Lista(allMeta ?: emptyList(), aqui) { i ->
                     if (i == aqui) {
-                        playerPausePlay.requestFocus()
+                        enfoca()
                         toggleEpisodesOverlay(show = false)
                         player.handleEvent(CSPlayerEvent.Play)
                     } else {
@@ -2743,6 +2944,7 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     @MainThread
     fun releasePlayer() {
+        recorrido.olvida()
         player.release()
         resetSkipButton()
         lastRecordedPosition = 0L

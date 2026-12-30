@@ -2614,10 +2614,9 @@ class ResultViewModel2 : ViewModel() {
 
     fun hasLoaded() = currentResponse != null
 
-    /** Para la ficha del televisor: qué clase de obra es y quién actúa. */
+    /** Para la ficha del televisor: qué clase de obra es, y lo que el sitio dice de ella cuando la guía no la tiene. */
     fun tipo(): TvType? = currentResponse?.type
-    fun reparto(): List<Pair<String, String>> = currentResponse?.actors.orEmpty()
-        .map { it.actor.name.trim() to it.roleString.orEmpty().trim() }.filter { it.first.isNotEmpty() }
+    fun pagina(): LoadResponse? = currentResponse
 
     private fun handleAutoStart(activity: Activity?, autostart: AutoResume?) =
         viewModelScope.launchSafe {

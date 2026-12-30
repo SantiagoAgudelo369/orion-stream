@@ -47,6 +47,11 @@ import com.lagradost.cloudstream3.databinding.PlayerCustomLayoutBinding
 import com.lagradost.cloudstream3.databinding.SpeedDialogBinding
 import com.lagradost.cloudstream3.databinding.SubtitleOffsetBinding
 import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.orion.Frases
+import com.lagradost.cloudstream3.orion.Hoja
+import com.lagradost.cloudstream3.orion.LineaTiempo
+import com.lagradost.cloudstream3.orion.Momento
+import com.lagradost.cloudstream3.orion.Recorrido
 import com.lagradost.cloudstream3.ui.player.GeneratorPlayer.Companion.subsProvidersIsActive
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
@@ -116,6 +121,199 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     private var isShowingEpisodeOverlay: Boolean = false
     private var previousPlayStatus: Boolean = false
+
+    // ── Orión: la línea del tiempo del televisor ───────────────────────────────────────────────
+    /** Solo está en el televisor; en el teléfono sigue la barra de media3. */
+    internal var linea: LineaTiempo? = null
+    internal val recorrido = Recorrido({ player as? CS3IPlayer }) { pintaRecorrido() }
+    private var despejada = false
+
+    private val opciones = intArrayOf(
+        R.id.orion_rep_volver, R.id.player_go_forward, R.id.player_episodes_button, R.id.orion_rep_info,
+        R.id.player_sources_btt, R.id.orion_rep_subtitulos, R.id.player_tracks_btt, R.id.player_resize_btt,
+        R.id.player_speed_btt, R.id.player_subtitle_offset_btt, R.id.player_skip_op, R.id.player_restart,
+    )
+
+    /** Lo que hace cada opción, dicho debajo de la línea cuando tiene el foco. */
+    protected open fun explica(id: Int): String = when (id) {
+        R.id.orion_rep_volver -> "Te devuelve a donde ibas antes de moverte."
+        R.id.player_go_forward -> "Pasa al episodio que sigue."
+        R.id.player_episodes_button -> "Escoge otro episodio de la serie."
+        R.id.orion_rep_info -> "La reseña completa, quién actúa y otras parecidas."
+        R.id.player_sources_btt -> "Si se traba o la quieres en otro idioma. Sigue en el mismo minuto."
+        R.id.orion_rep_subtitulos -> "Ponlos, quítalos o cámbiales el idioma."
+        R.id.player_tracks_btt -> "En qué idioma suena y qué tan nítida se ve."
+        R.id.player_resize_btt -> "Quita las franjas negras: estirada o acercada."
+        R.id.player_speed_btt -> "Más despacio o más rápido."
+        R.id.player_subtitle_offset_btt -> "Si los subtítulos llegan antes o después de la voz."
+        R.id.player_skip_op -> "Adelanta un minuto y 25 segundos."
+        R.id.player_restart -> "Vuelve a empezar desde el minuto cero."
+        else -> ""
+    }
+
+    private fun sigueElFoco(nuevo: View?) {
+        linea?.explica = nuevo?.let { explica(it.id) }.orEmpty()
+        val fila = playerBinding?.playerControlsScroll
+        if (nuevo != null && nuevo === linea) fila?.smoothScrollTo(0, 0)
+        // La opción escogida va en la mitad: en la orilla quedaba tapada por el borde que se desvanece.
+        if (fila != null && nuevo != null && nuevo.id in opciones) fila.post {
+            if (!nuevo.isShown || fila.width == 0) return@post
+            val caja = android.graphics.Rect(0, 0, nuevo.width, nuevo.height)
+            fila.offsetDescendantRectToMyCoords(nuevo, caja)
+            fila.smoothScrollTo(caja.centerX() - fila.width / 2, 0)
+        }
+    }
+
+    private fun preparaLinea(raiz: View) {
+        if (!isLayout(TV or EMULATOR)) return
+        val l = raiz.findViewById<LineaTiempo>(R.id.orion_rep_linea) ?: return
+        linea = l
+        l.enVivo = { playerHostView?.isAtLiveEdge() == true }
+        l.abajo = {
+            opciones.firstOrNull { raiz.findViewById<View>(it)?.isShown == true } ?: View.NO_ID
+        }
+        l.momento = {
+            val dura = player.getDuration() ?: 0L
+            if (dura <= 0L || playerHostView?.isAtLiveEdge() == true) null else Momento(
+                va = if (recorrido.activo) recorrido.va else player.getPosition() ?: 0L,
+                dura = dura,
+                cargado = (player as? CS3IPlayer)?.cargadoHasta() ?: 0L,
+                pausada = currentPlayerStatus == CSPlayerLoading.IsPaused,
+                moviendo = recorrido.activo,
+                desde = recorrido.desde,
+                marca = recorrido.vuelta,
+                buscando = (player as? CS3IPlayer)?.buscaEscena == true,
+                velocidad = player.getPlaybackSpeed().takeIf { it > 0f } ?: 1f,
+            )
+        }
+        l.alEnfocar = ::sigueElFoco
+        l.alTocar = { ms ->
+            if (ms == null) recorrido.sigue() else if (recorrido.puede()) {
+                playerHostView?.cancelAutoHide()
+                recorrido.lleva(ms)
+            }
+        }
+        raiz.findViewById<View>(R.id.orion_rep_volver)?.setOnClickListener {
+            recorrido.vuelve()
+            enfoca()
+        }
+        raiz.findViewById<View>(R.id.orion_rep_info)?.setOnClickListener { muestraInformacion() }
+        raiz.findViewById<View>(R.id.orion_rep_subtitulos)?.setOnClickListener { muestraSubtitulos() }
+    }
+
+    protected open fun muestraInformacion() = Unit
+
+    /** Un tráiler o un archivo suelto no tienen nada más que contar: ahí la opción no sale. */
+    protected fun hayInformacion(si: Boolean) {
+        linea?.hayInformacion = si
+        playerBinding?.root?.findViewById<View>(R.id.orion_rep_info)?.isVisible = si
+    }
+
+    protected open fun muestraSubtitulos() = showMirrorsDialogue()
+
+    /** Al salir los controles el foco queda en la línea: lo primero es moverse o pausar. */
+    protected fun enfoca() {
+        (linea ?: playerBinding?.playerPausePlay)?.requestFocus()
+    }
+
+    /** Al seguir una película a la mitad se dice por dónde va, y queda a la mano moverse. */
+    protected fun asomaControles() {
+        if (linea != null && !isShowing && !isLocked && !isDialogOpen()) onClickChange()
+    }
+
+    private fun pintaRecorrido() {
+        val l = linea ?: return
+        if (recorrido.activo != despejada) despeja(recorrido.activo)
+        l.invalidate()
+        pintaVolver()
+        if (recorrido.activo) return
+        // Mientras se movía el anillo estaba apagado: si todavía está cargando, que se vea.
+        playerHostView?.playerBuffering?.isVisible = currentPlayerStatus == CSPlayerLoading.IsBuffering
+        if (isShowing) playerHostView?.scheduleAutoHide(3_500L)
+    }
+
+    /** «Volver a 52:10» sale después de un salto largo y se va a los tres minutos. */
+    private fun pintaVolver() {
+        playerBinding?.root?.findViewById<View>(R.id.orion_rep_volver)?.apply {
+            val a = recorrido.vuelta
+            if (a != null) contentDescription = "Volver a " + Frases.reloj(a)
+            isVisible = a != null
+        }
+    }
+
+    /** Mientras uno se mueve queda la escena limpia, con la línea nada más. */
+    private fun despeja(si: Boolean) {
+        despejada = si
+        val b = playerBinding ?: return
+        for (v in listOf(b.playerTopHolder, b.shadowOverlay, b.playerControlsScroll))
+            v.animate().alpha(if (si) 0f else 1f).setDuration(140L).start()
+        b.bottomPlayerBar.setBackgroundResource(if (si) R.drawable.orion_rep_velo_linea else 0)
+        if (si) escondeResena()
+    }
+
+    /** Orión: izquierda y derecha mueven el tiempo; OK pausa; arriba cuenta de qué trata. null = no es para la línea. */
+    private fun teclaDeLinea(e: KeyEvent): Boolean? {
+        val l = linea ?: return null
+        if (isLocked || isDialogOpen()) return null
+        val baja = e.action == KeyEvent.ACTION_DOWN
+        val primera = baja && e.repeatCount == 0
+        val enLinea = isShowing && l.isFocused
+        val sentido = when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> -1
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> 1
+            else -> 0
+        }
+        if (sentido != 0) {
+            val propia = e.keyCode != KeyEvent.KEYCODE_DPAD_LEFT && e.keyCode != KeyEvent.KEYCODE_DPAD_RIGHT
+            if (!recorrido.activo && !propia && isShowing && !enLinea) return null
+            if (!recorrido.activo && !recorrido.puede()) {
+                // En vivo no hay escenas que recorrer: salta derecho, como antes.
+                if (!enLinea) return null
+                if (baja) {
+                    player.seekTime(sentido * androidTVInterfaceOnSeekTime)
+                    autoHide()
+                }
+                return true
+            }
+            if (!baja) return true
+            val toque = if (isShowing) androidTVInterfaceOnSeekTime else androidTVInterfaceOffSeekTime
+            if (!isShowing) onClickChange()
+            l.requestFocus()
+            playerHostView?.cancelAutoHide()
+            recorrido.mueve(sentido, e.repeatCount > 0, toque)
+            return true
+        }
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (recorrido.activo) {
+                    if (primera) recorrido.sigue()
+                    return true
+                }
+                if (!enLinea) return null
+                if (primera) {
+                    player.handleEvent(CSPlayerEvent.PlayPauseToggle, PlayerEventSource.UI)
+                    autoHide()
+                }
+                return true
+            }
+
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                if (recorrido.activo) return true
+                if (!enLinea) return null
+                if (primera && l.hayInformacion) muestraInformacion()
+                return true
+            }
+        }
+        return null
+    }
+
+    private fun escondeResena() {
+        playerBinding?.playerMetadataScrim?.let {
+            it.animate().cancel()
+            it.alpha = 0f
+            it.isVisible = false
+        }
+    }
 
     override fun fixLayout(view: View) = Unit
 
@@ -205,7 +403,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 /** Failsafe, as this should only be shown when paused */
                 if (currentPlayerStatus != CSPlayerLoading.IsPaused) return@postDelayed
                 /** We do not want to show the logo in the background when the user is within another screen */
-                if (isDialogOpen()) return@postDelayed
+                if (isDialogOpen() || recorrido.activo) return@postDelayed
 
                 metadataScrim.alpha = 0f
                 metadataScrim.isVisible = true
@@ -232,6 +430,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onDestroyView() {
+        recorrido.olvida()
+        linea = null
         playerHostView?.releaseOverlayLayoutListener()
         playerBinding = null
         super.onDestroyView()
@@ -454,6 +654,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                                 event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) ->
                     playerHostView?.handleVolumeKey(event.keyCode) ?: false
 
+                // Con la pantalla de carga encima, las teclas son para ella.
+                linea != null && binding?.playerLoadingOverlay?.isVisible == true -> false
                 player.isActive() -> handleKeyEvent(event, hasNavigated)
                 else -> false
             }
@@ -465,11 +667,11 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         setupKeyEventListener()
         playerHostView?.verifyVolume()
         activity?.attachBackPressedCallback("FullScreenPlayer") {
-            if (isShowingEpisodeOverlay) {
+            if (recorrido.activo) {
+                recorrido.cancela()
+            } else if (isShowingEpisodeOverlay) {
                 // isShowingEpisodeOverlay pauses, so this makes it easier to unpause
-                if (isLayout(TV or EMULATOR)) {
-                    playerPausePlay?.requestFocus()
-                }
+                if (isLayout(TV or EMULATOR)) enfoca()
                 toggleEpisodesOverlay(show = false)
                 return@attachBackPressedCallback
             } else if (isShowing && isLayout(TV or EMULATOR)) {
@@ -481,6 +683,12 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         }
         playerHostView?.requestUpdateBrightnessOverlayOnNextLayout()
         super.onResume()
+    }
+
+    override fun onPause() {
+        // Al salir a mitad de un movimiento queda guardado donde iba de verdad.
+        recorrido.cancela()
+        super.onPause()
     }
 
     override fun onStop() {
@@ -511,7 +719,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         player.seekTime(85000) // skip 85s
     }
 
-    private fun showSubtitleOffsetDialog() {
+    protected fun showSubtitleOffsetDialog() {
         onPlayerInteraction()
         val ctx = context ?: return
         // Pause player because the subtitles cannot be continuously updated to follow playback.
@@ -648,8 +856,43 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
                 .toFloat() * binding.speedBar.stepSize
     }
 
+    /** Mientras carga no está «andando», pero nadie la pausó: al cerrar una lista tiene que seguir. */
+    protected fun quiereAndar(): Boolean = (player as? CS3IPlayer)?.quiereAndar() ?: player.getIsPlaying()
+
+    /** Lo escogido abrió otra pantalla encima: la película espera quieta hasta que esa se cierre. */
+    protected var esperaOtraPantalla = false
+
+    /** Orión: una lista grande a la derecha, igual a la de la ficha. OK en un renglón ya lo hace. */
+    internal fun hoja(
+        titulo: String, opciones: List<Hoja.Opcion>, aqui: Int, nota: String = "", ancho: Float = 880f, guarda: (Dialog?) -> Unit
+    ) {
+        val a = activity ?: return
+        val andaba = quiereAndar()
+        esperaOtraPantalla = false
+        player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
+        fun sigue() {
+            // Lo que se escogió se hace antes de que llegue este aviso: si abrió otra pantalla, esa es la que manda.
+            if (!esperaOtraPantalla) {
+                guarda(null)
+                if (andaba) player.handleEvent(CSPlayerEvent.Play, PlayerEventSource.UI)
+            }
+            esperaOtraPantalla = false
+            activity?.hideSystemUI()
+        }
+        val d = Hoja(a, titulo, opciones, aqui.coerceAtLeast(0), nota, ancho) { sigue() }.muestra()
+        if (d == null) sigue() else guarda(d)
+    }
+
     private fun showSpeedDialog() {
         onPlayerInteraction()
+        if (linea != null) {
+            val va = player.getPlaybackSpeed()
+            val l = listOf(0.75f to "Más despacio", 1f to "Normal", 1.1f to "Un poquito más rápido", 1.25f to "Más rápido", 1.5f to "Rápido", 2f to "El doble")
+            hoja("Velocidad", l.map { (v, n) ->
+                Hoja.Opcion(n, "${v}x".replace(".0x", "x").replace('.', ','), marcada = kotlin.math.abs(v - va) < .02f) { setPlayBackSpeed(v) }
+            }, l.indexOfFirst { kotlin.math.abs(it.first - va) < .02f }) { selectSpeedDialog = it }
+            return
+        }
         val act = activity ?: return
         val isPlaying = player.getIsPlaying()
         player.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.UI)
@@ -979,10 +1222,17 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     private fun onClickChange() {
         isShowing = !isShowing
-        if (isShowing) autoHide()
+        if (isShowing) {
+            // Con los controles afuera la reseña de la pausa se montaba encima del título.
+            if (linea != null) {
+                escondeResena()
+                pintaVolver()
+            }
+            autoHide()
+        }
         activity?.hideSystemUI()
         animateLayoutChanges()
-        if (playerBinding?.playerEpisodeOverlay?.isGone == true) playerBinding?.playerPausePlay?.requestFocus()
+        if (playerBinding?.playerEpisodeOverlay?.isGone == true) enfoca()
     }
 
     private fun toggleLock() {
@@ -1081,12 +1331,14 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
     protected fun autoHide() {
         metadataVisibilityToken++
-        playerHostView?.scheduleAutoHide()
+        if (linea != null) playerHostView?.scheduleAutoHide(5_000L) else playerHostView?.scheduleAutoHide()
         scheduleMetadataVisibility()
     }
 
     override fun onAutoHideUI() {
         if (player.getIsPlaying()) onClickChange()
+        // Está cargando: los controles se van apenas siga, y no se quedan puestos.
+        else if (linea != null && currentPlayerStatus == CSPlayerLoading.IsBuffering) playerHostView?.scheduleAutoHide(1_000L)
     }
 
     protected fun hidePlayerUI() {
@@ -1318,6 +1570,9 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             autoHide()
             return false
         }
+        teclaDeLinea(event)?.let { return it }
+        // Cualquier otra tecla deja primero la película en el punto escogido; Atrás no, porque esa la devuelve.
+        if (recorrido.activo && event.action == KeyEvent.ACTION_DOWN && event.keyCode != KeyEvent.KEYCODE_BACK) recorrido.sigue()
         val keyCode = event.keyCode
 
         if (event.action == KeyEvent.ACTION_DOWN) {
@@ -1504,7 +1759,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             skipChapterButton.setOnClickListener {
                 // Switch focus for a better UX, as otherwise it is reset to a random button like "back button"
                 if(skipChapterButton.hasFocus()) {
-                    playerPausePlay.requestFocus()
+                    enfoca()
                 }
                 player.handleEvent(CSPlayerEvent.SkipCurrentChapter)
             }
@@ -1591,6 +1846,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             }
 
             exoProgress.registerPlayerView(playerView)
+            preparaLinea(root)
 
             @SuppressLint("ClickableViewAccessibility")
             exoProgress.setOnTouchListener { _, event ->
@@ -1656,7 +1912,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     protected fun toggleEpisodesOverlay(show: Boolean) {
         if (show) onPlayerInteraction()
         if (show && !isShowingEpisodeOverlay) {
-            previousPlayStatus = player.getIsPlaying()
+            previousPlayStatus = quiereAndar()
             player.handleEvent(CSPlayerEvent.Pause)
             showEpisodesOverlay()
             isShowingEpisodeOverlay = true

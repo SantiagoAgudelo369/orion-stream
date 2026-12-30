@@ -591,7 +591,8 @@ class PlayerView @JvmOverloads constructor(
 
         if (isBuffering) {
             playerPausePlayHolderHolder?.isVisible = false
-            playerBuffering?.isVisible = true
+            // Mientras uno se mueve por la película el anillo parpadearía encima de cada escena.
+            playerBuffering?.isVisible = (player as? CS3IPlayer)?.recorriendo != true
         } else {
             playerPausePlayHolderHolder?.isVisible = true
             playerBuffering?.isVisible = false
@@ -866,6 +867,9 @@ class PlayerView @JvmOverloads constructor(
         timeLeft?.isVisible = showRemaining
         if (showRemaining) updateRemainingTime()
     }
+
+    /** Orión: es una transmisión en vivo y va al día. */
+    fun isAtLiveEdge() = exoProgress?.isAtLiveEdge() == true
 
     fun updateRemainingTime() {
         val duration = player.getDuration()

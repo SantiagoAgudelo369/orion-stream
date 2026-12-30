@@ -93,7 +93,8 @@ internal class DatosView(c: Context) : Lienzo(c) {
             resena = emptyList()
         } else {
             titulo = Marca.parejos(n.titulo, letraTitulo, min(700f, 900f - anchoPuesto(n.puesto)), 2)
-            resena = Marca.renglones(n.resena, letraResena, 930f, 3)
+            // En la ficha cabe un renglón más: con él muchas reseñas se leen completas sin abrir nada.
+            resena = Marca.renglones(n.resena, letraResena, 930f, if (n.clave == "ficha") 4 else 3)
         }
         if (otro) {
             desde = SystemClock.uptimeMillis()
@@ -150,7 +151,7 @@ internal class DatosView(c: Context) : Lienzo(c) {
         }
         resena.forEachIndexed { i, s -> l.drawText(s, 0f, 402f + i * 48f + Marca.base(48f, 36f), letraResena) }
 
-        if (c.gente.isNotEmpty()) {
+        if (c.gente.isNotEmpty() && resena.size < 4) {
             var gx = 0f
             val gy = 560f + Marca.base(44f, 32f)
             for ((s, fuerte) in c.gente) {

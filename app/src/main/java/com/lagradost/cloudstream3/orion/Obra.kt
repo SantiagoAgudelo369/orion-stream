@@ -236,6 +236,9 @@ internal object Frases {
         return min(x.size, y.size) >= 3 && x.intersect(y).size >= max(x.size, y.size) * .75
     }
 
+    /** «24 de octubre de 2025». */
+    fun larga(dia: String): String? = partes(dia)?.let { "${it[2]} de ${mes(it[1])} de ${it[0]}" }
+
     /** «1.240». */
     fun miles(n: Int): String = String.format(Locale.US, "%,d", n).replace(',', '.')
 

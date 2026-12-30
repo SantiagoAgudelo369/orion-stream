@@ -507,6 +507,62 @@ internal object Guia {
         }
     }
 
+    // ── Todo lo demás de un título ─────────────────────────────────────────────────────────────
+    private val detallados = android.util.LruCache<String, Detalles>(30)
+
+    /** Reparto con foto, saga, parecidas y ficha técnica. null si la guía no contestó. */
+    suspend fun detalles(o: Obra): Detalles? {
+        if (o.id <= 0) return null
+        detallados[o.clave]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            try {
+                val j = pide(
+                    redYa, "${o.tipo}/${o.id}", "append_to_response" to
+                        if (o.serie) "aggregate_credits,recommendations,content_ratings" else "credits,recommendations,release_dates"
+                )
+                // Si la saga no contesta se muestra lo demás, y la próxima vez se le vuelve a preguntar.
+                var entera = true
+                val saga = j.optJSONObject("belongs_to_collection")?.optInt("id")?.takeIf { it > 0 }?.let { id ->
+                    try {
+                        pide(redYa, "collection/$id").optJSONArray("parts").objetos().mapNotNull { basica(it, "movie") }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        entera = false
+                        null
+                    }
+                }
+                // Lo parecido a un anime es anime: ahí no se aparta.
+                val r = j.optJSONObject("recommendations")?.optJSONArray("results").objetos().mapNotNull { x ->
+                    val t = x.optString("media_type")
+                    if ((t != "movie" && t != "tv") || (o.clase != "Anime" && OrbitGuide.isAnime(x))) null
+                    else basica(x, t)?.takeIf { legible(it.titulo) && it.afiche != null }
+                }
+                Detalles.de(o, j, saga.orEmpty(), r).also { if (entera) detallados.put(o.clave, it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logError(e)
+                null
+            }
+        }
+    }
+
+    /** En qué más sale alguien, de lo más conocido a lo menos. */
+    suspend fun deQuien(id: Int): List<Obra> = withContext(Dispatchers.IO) {
+        try {
+            pide(redYa, "person/$id/combined_credits").optJSONArray("cast").objetos()
+                .mapNotNull { x -> x.texto("media_type")?.takeIf { it == "movie" || it == "tv" }?.let { basica(x, it) } }
+                .filter { it.clase != "Programa" && it.clase != "Noticias" }
+                .distinctBy { it.clave }.sortedByDescending { it.votos }.take(40)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logError(e)
+            emptyList()
+        }
+    }
+
     // ── De un nombre a su ficha ────────────────────────────────────────────────────────────────
 
     /** Con varias que se llaman igual, solo se escoge si una es claramente la conocida. */

@@ -51,6 +51,9 @@ internal object InicioTv {
                 l += Hoja.Opcion("Ver la ficha") {
                     if (carta != null) Abrir.carta(vista, carta, t.obra, SEARCH_ACTION_LOAD) else Abrir.tarjeta(a, vista, t)
                 }
+                t.obra?.takeIf { !it.soloNombre }?.let { o ->
+                    l += Hoja.Opcion("Reseña, reparto y más") { Informacion(a, o, null, abre = { otra -> Abrir.obra(a, otra) }).muestra() }
+                }
                 if (r != null) l += Hoja.Opcion("Quitar de Seguir viendo") {
                     modelo.iguales(t).forEach { DataStoreHelper.removeLastWatched(it.retoma?.parentId) }
                     modelo.guardado()

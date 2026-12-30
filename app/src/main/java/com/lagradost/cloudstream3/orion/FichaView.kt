@@ -36,7 +36,7 @@ internal class Panel(
     /** Lo que se dice cuando no hay renglones. */
     val aviso: String = "",
 ) {
-    enum class Clase { SITIOS, EPISODIOS, GENTE }
+    enum class Clase { SITIOS, EPISODIOS }
 }
 
 private const val SUAVE = 55f
@@ -190,11 +190,6 @@ private class PanelView(c: Context) : Lienzo(c) {
                     l.drawRect(caja, hilo)
                 }
             }
-
-            Panel.Clase.GENTE -> {
-                l.drawText(Marca.unRenglon(r.uno, media, 500f), 26f, base, media)
-                l.drawText(Marca.unRenglon(r.dos, normal, ancho - 580f), 552f, base, normal)
-            }
         }
     }
 
@@ -213,7 +208,9 @@ internal class FichaView @JvmOverloads constructor(c: Context, a: AttributeSet? 
         fun elige(r: Renglon)
         fun sostiene(r: Renglon)
         fun menu()
-        fun mudo()
+
+        /** Arriba del primer renglón está la reseña: ahí se abre completa. */
+        fun cuenta()
     }
 
     var manos: Manos? = null
@@ -313,11 +310,14 @@ internal class FichaView @JvmOverloads constructor(c: Context, a: AttributeSet? 
         else accion?.let { (it.nombre + " " + it.dato).trim() }
     }
 
-    private fun sube(d: Int): Boolean {
+    private fun sube(d: Int, repite: Boolean): Boolean {
         val n = if (enPanel) der.panel?.renglones?.size ?: 0 else izq.lista.size
         val i = if (enPanel) der.i else izq.i
         val j = (i + d).coerceIn(0, max(0, n - 1))
-        if (j == i) return true
+        if (j == i) {
+            if (d < 0 && !enPanel && !repite) manos?.cuenta()
+            return true
+        }
         if (enPanel) der.i = j else izq.i = j
         playSoundEffect(if (d > 0) SoundEffectConstants.NAVIGATION_DOWN else SoundEffectConstants.NAVIGATION_UP)
         nombra()
@@ -327,8 +327,8 @@ internal class FichaView @JvmOverloads constructor(c: Context, a: AttributeSet? 
     }
 
     override fun onKeyDown(codigo: Int, e: KeyEvent): Boolean = when (codigo) {
-        KeyEvent.KEYCODE_DPAD_DOWN -> sube(1)
-        KeyEvent.KEYCODE_DPAD_UP -> sube(-1)
+        KeyEvent.KEYCODE_DPAD_DOWN -> sube(1, e.repeatCount > 0)
+        KeyEvent.KEYCODE_DPAD_UP -> sube(-1, e.repeatCount > 0)
         KeyEvent.KEYCODE_DPAD_RIGHT -> {
             if (!enPanel && !der.panel?.renglones.isNullOrEmpty()) {
                 playSoundEffect(SoundEffectConstants.NAVIGATION_RIGHT)

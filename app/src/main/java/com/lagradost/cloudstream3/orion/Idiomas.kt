@@ -6,6 +6,7 @@ import com.lagradost.cloudstream3.ui.player.AudioTrack
 import com.lagradost.cloudstream3.ui.result.languageHint
 import com.lagradost.cloudstream3.ui.result.languagesIn
 import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.SubtitleHelper.fromTagToLanguageName
 import com.lagradost.cloudstream3.utils.extractorLinkObserver
 import okhttp3.Interceptor
 import okhttp3.Response
@@ -297,6 +298,32 @@ internal object Idiomas {
             ESPANOL in dice || l.startsWith("es", true) || l.equals("spa", true) -> 1
             else -> 9
         }
+    }
+
+    private val espanol = java.util.Locale("es")
+
+    /** Los subtítulos llegan como «Spanish» o «es-419»: aquí quedan en español. */
+    fun nombreDeSubtitulo(raya: String?, suNombre: String): String {
+        val r = raya?.trim().orEmpty()
+        val dice = languagesIn(suNombre)
+        return when {
+            LATINO in dice || DE_AQUI.matches(r) -> "Español latino"
+            CASTELLANO in dice || DE_ESPANA.matches(r) -> "Español de España"
+            r.isEmpty() -> suNombre.trim()
+            else -> java.util.Locale.forLanguageTag(r.replace('_', '-')).getDisplayLanguage(espanol).takeIf { it.isNotBlank() && it != r } ?: suNombre.trim()
+        }.replaceFirstChar { it.uppercase() }
+    }
+
+    /** Cómo se llama una pista de sonido en la lista. */
+    fun nombre(p: AudioTrack): String {
+        val raya = p.language?.trim().orEmpty()
+        val dice = languagesIn(p.label.orEmpty())
+        return when {
+            LATINO in dice || DE_AQUI.matches(raya) -> LATINO
+            CASTELLANO in dice || DE_ESPANA.matches(raya) -> CASTELLANO
+            raya.isEmpty() || raya == "und" -> p.label?.trim()?.takeIf { it.isNotEmpty() } ?: "Sonido original"
+            else -> fromTagToLanguageName(raya) ?: fromTagToLanguageName(raya.replace('_', '-').substringBefore('-').lowercase()) ?: raya
+        }.replaceFirstChar { it.uppercase() }
     }
 
     /** Un video puede traer varios doblajes: la pista que debe sonar, o null si la que suena está bien. */

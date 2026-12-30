@@ -80,7 +80,6 @@ internal class FichaEstado : ViewModel() {
 
     /** Algún sitio no contestó, así que «no está» no se puede asegurar. */
     var faltaron = false
-    var vista = ""
     var busqueda: Job? = null
 }
 
@@ -118,6 +117,10 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
     private var espera: Dialog? = null
     private var pregunta: Dialog? = null
     private var fallo: String? = null
+    private var informe: Dialog? = null
+
+    /** Cada ficha con su propio Atrás: de una se pasa a otra, y la que se va se cierra después de que la nueva ya abrió. */
+    private val atras = "$ATRAS-${System.identityHashCode(this)}"
 
     override fun fixLayout(view: View) = Unit
 
@@ -131,9 +134,10 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
 
     override fun onDestroyView() {
         updateUIEvent -= ::actualiza
-        activity?.detachBackPressedCallback(ATRAS)
+        activity?.detachBackPressedCallback(atras)
         espera?.dismissSafe(activity)
         pregunta?.dismissSafe(activity)
+        informe?.dismissSafe(activity)
         guarda()
         vista = null
         super.onDestroyView()
@@ -428,15 +432,9 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
         v.acciones(acciones(), if (estado.accion != null && v.accion == null) estado.accion else null)
         val p = panel()
         v.panel(p, if (v.panel == null) estado.renglon else null)
-        val enReparto = estado.vista == REPARTO && modelo.reparto().isNotEmpty()
-        val dentro = enReparto || (peli == null && estado.deEpisodio != null)
-        if (dentro) (activity as? MainActivity)?.attachBackPressedCallback(ATRAS) {
-            if (estado.vista == REPARTO) {
-                estado.vista = ""
-                pinta()
-            } else sueltaEpisodio()
-        }
-        else (activity as? MainActivity)?.detachBackPressedCallback(ATRAS)
+        val dentro = peli == null && estado.deEpisodio != null
+        if (dentro) (activity as? MainActivity)?.attachBackPressedCallback(atras) { sueltaEpisodio() }
+        else (activity as? MainActivity)?.detachBackPressedCallback(atras)
     }
 
     /** Mientras se buscaban, el panel estaba vacío y el foco esperó a la izquierda: vuelve si nadie lo movió. */
@@ -451,7 +449,6 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
     /** Otra temporada, otra versión u otro tramo: lo que se miraba a la derecha era de la lista anterior. */
     private fun aLaLista() {
         estado.deEpisodio = null
-        estado.vista = ""
         esperando = null
     }
 
@@ -500,7 +497,26 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
 
     private fun guardada() = estaEn == WatchType.PLANTOWATCH || estaEn == WatchType.WATCHING || estaEn == WatchType.ONHOLD
 
+    /** La reseña completa y el reparto van a la vista, debajo de «Ver», y no escondidos en «Más opciones». */
     private fun acciones(): List<Accion> {
+        val l = losBotones()
+        if (pagina == null && estado.obra?.soloNombre != false) return l
+        val n = if (l.getOrNull(1)?.que == CERO) 2 else 1
+        return l.take(n) + Accion(CUENTA, "Reseña, reparto y más") + l.drop(n)
+    }
+
+    private fun informacion() {
+        val a = activity as? MainActivity ?: return
+        // Mientras no se sepa nada de ella no hay qué contar.
+        if (informe?.isShowing == true || (modelo.pagina() == null && estado.obra?.soloNombre != false)) return
+        guarda()
+        informe = Informacion(
+            a, estado.obra, modelo.pagina(), estado.deEpisodio, { o -> Abrir.obra(a, o) },
+            { c -> vista?.let { Abrir.carta(it, c, null) } }
+        ) { informe = null }.muestra()
+    }
+
+    private fun losBotones(): List<Accion> {
         val l = ArrayList<Accion>()
         val lista = Accion(LISTA, if (guardada()) "Quitar de Mi lista" else "Guardar en Mi lista")
         val hay = pagina != null
@@ -563,10 +579,6 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
 
     private fun panel(): Panel {
         val sitios = Panel.Clase.SITIOS
-        if (estado.vista == REPARTO) {
-            val gente = modelo.reparto()
-            if (gente.isNotEmpty()) return Panel("Reparto", gente.mapIndexed { i, (a, b) -> Renglon("r$i", a, b, "") }, Panel.Clase.GENTE)
-        }
         if (estado.sinSitio) return if (estado.ninguno) Panel(
             "Dónde verla", emptyList(), sitios,
             aviso = if (estado.faltaron) "No apareció en los sitios que contestaron. Otros no respondieron: puedes buscar otra vez."
@@ -650,7 +662,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
             (activity as? MainActivity)?.abreMenu(vista)
         }
 
-        override fun mudo() = Unit
+        override fun cuenta() = informacion()
 
         override fun haz(a: Accion) {
             esperando = null
@@ -677,6 +689,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
                 }
 
                 BUSCA -> BuscarFragment.con(activity, nombre())
+                CUENTA -> informacion()
                 MAS -> mas()
             }
         }
@@ -776,21 +789,6 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
     private fun mas() {
         val a = activity as? MainActivity ?: return
         val l = ArrayList<Hoja.Opcion>()
-        val resena = (estado.obra?.resena?.takeIf { it.isNotEmpty() } ?: pagina?.plotText?.let { texto(it) }?.html()?.toString()).orEmpty()
-        if (resena.length > 160) l += Hoja.Opcion("Leer la reseña completa") {
-            Hoja(a, nombre(), listOf(Hoja.Opcion("Cerrar") {}), nota = resena).muestra()
-        }
-        if (modelo.reparto().isNotEmpty()) l += Hoja.Opcion(if (estado.vista == REPARTO) "Volver a dónde verla" else "Reparto") {
-            estado.vista = if (estado.vista == REPARTO) "" else REPARTO
-            pinta()
-            if (estado.vista == REPARTO) vista?.lado(true)
-        }
-        val parecidas = modelo.recommendations.value.orEmpty()
-        if (parecidas.isNotEmpty()) l += Hoja.Opcion("Parecidas") {
-            Hoja(a, "Parecidas", parecidas.take(40).map { r ->
-                Hoja.Opcion(Frases.limpia(r.name).first.first()) { Abrir.carta(vista ?: return@Opcion, r, null) }
-            }).muestra()
-        }
         favorita?.let { f ->
             l += Hoja.Opcion(if (f) "Quitar de favoritas" else "Marcar como favorita") { modelo.toggleFavoriteStatus(context) }
         }
@@ -819,7 +817,7 @@ class FichaFragment : BaseFragment<FragmentFichaBinding>(BindingCreator.Inflate(
     companion object {
         const val OBRA = "orion_obra"
         private const val ATRAS = "FichaFragment"
-        private const val REPARTO = "reparto"
+        private const val CUENTA = "cuenta"
         private const val VER = "ver"
         private const val CERO = "cero"
         private const val LISTA = "lista"

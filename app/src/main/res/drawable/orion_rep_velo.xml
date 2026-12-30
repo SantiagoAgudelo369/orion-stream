@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     Velo del reproductor, en px de 1920 x 1080.
-    Abajo: negro lleno en el borde, 72 % a los 170 px y nada a los 420 px (170 / 420 = 0.405).
+    Abajo: negro lleno en el borde, 74 % a los 250 px y nada a los 560 px (250 / 560 = 0.446).
     Arriba: 88 % en el borde, 62 % detrás del nombre y nada a los 300 px.
 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item
-        android:height="210dp"
+        android:height="280dp"
         android:gravity="bottom|fill_horizontal">
         <shape android:shape="rectangle">
             <gradient
                 android:angle="90"
-                android:centerColor="#B8000000"
-                android:centerY="0.405"
+                android:centerColor="#BD000000"
+                android:centerY="0.446"
                 android:endColor="#00000000"
                 android:startColor="#FF000000"
                 android:type="linear" />
