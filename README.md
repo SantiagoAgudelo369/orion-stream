@@ -13,6 +13,9 @@ Está hecha sobre [CloudStream](https://github.com/recloudstream/cloudstream): p
 - **Lo último**: lo más visto en Netflix Colombia con la fecha de su semana, lo que más se mira hoy en el mundo y los estrenos.
 - **Buscar** en todos los sitios a la vez, por teclado o por voz. Primero sale el nombre exacto, aunque lo escribas sin tildes.
 - **Ficha** con temporadas, episodios con nombre y, en cada uno, los servidores con su calidad y su idioma.
+- **Reseña, reparto y más**: la sinopsis completa, la ficha técnica, los actores con foto, la saga en orden y títulos parecidos. Se abre en la ficha, en Inicio y encima de la película.
+- **Reproductor** que muestra la escena de cada punto mientras te mueves de a 10 segundos. Dice con palabras qué hace cada tecla, cuánto falta y a qué hora termina.
+- **Latino primero**: junta los servidores de todos los sitios y abre en español latino siempre que exista.
 - **Sonido**: si una fuente llega sin audio, la app pasa sola a otra y sigue en el mismo minuto.
 - **Mi lista**, descargas y perfiles.
 
