@@ -436,6 +436,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     }
 
     override fun onDestroyView() {
+        // Si la película se cierra con una lista abierta, la lista se va con ella.
+        for (d in listOf(selectSourceDialog, selectTrackDialog, selectSpeedDialog, selectSubtitlesDialog)) d?.dismissSafe(activity)
         recorrido.olvida()
         linea = null
         playerHostView?.releaseOverlayLayoutListener()
